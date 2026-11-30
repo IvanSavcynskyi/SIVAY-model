@@ -1,0 +1,24 @@
+{
+	admin off
+}
+
+{$SIVAY_PUBLIC_HOST} {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			email {$SIVAY_ACME_EMAIL}
+		}
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+	}
+	request_body {
+		max_size 16MB
+	}
+	reverse_proxy api:8000 {
+		transport http {
+			response_header_timeout 10m
+		}
+	}
+}

@@ -56,6 +56,7 @@ class Preparer:
         self.gaez = GaezStore(settings.gaez_root, settings.gaez_manifest)
 
     def request_hash(self, request: RecommendationRequest, imported=None) -> str:
+        from app.automatic import refresh_interval
         # Every local source version and input explicitness participates in invalidation.
         paths = [self.settings.regions_path, self.settings.prices_path,
                  self.settings.exchange_rates_path, self.settings.weather_path,
@@ -66,21 +67,31 @@ class Preparer:
             imported = self._sources(request)
         return digest({"request": request.model_dump(mode="json", by_alias=True, exclude_unset=True),
                        "rules": self.rules.version, "sources": sources, "imported": imported,
-                       "demo": self.settings.demo, "prepare_version": "field-signals-2.1.0",
+                       "demo": self.settings.demo, "prepare_version": "field-signals-2.2.0",
                        "automatic": self.settings.automatic_sources_enabled,
-                       "refresh_bucket": (int(datetime.now(timezone.utc).timestamp()) // min(
-                           self.settings.automatic_weather_ttl_seconds, self.settings.automatic_indices_ttl_seconds)
+                       "refresh_bucket": (int(datetime.now(timezone.utc).timestamp()) // refresh_interval(self.settings, imported)
                            if self.settings.automatic_sources_enabled and not self.settings.demo
                            and self.settings.ranking_profile == "personalized"
                            and request.as_of_date == datetime.now(timezone.utc).date() else None)})
 
     def _sources(self, request: RecommendationRequest):
+        sources = {}
+        if not self.settings.demo:
+            for source, path in (
+                ("agrotender", self.settings.agrotender_prices_path),
+                ("economics_benchmarks", self.settings.economics_benchmarks_path),
+                ("economics_oblasts", self.settings.economics_oblasts_path),
+            ):
+                try:
+                    sources[source] = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError) as exc:
+                    sources[source + "_error"] = str(exc)
         if self.storage is None:
-            return {}
+            return sources
         cutoff = as_of_cutoff(request.as_of_date)
-        sources = {kind: self.storage.get_source(kind, request.field.field_id, cutoff)
-                   for kind in ("costs", "satellite:NDVI", "satellite:NDMI",
-                                "weather", "personalization")}
+        sources.update({kind: self.storage.get_source(kind, request.field.field_id, cutoff)
+                        for kind in ("costs", "satellite:NDVI", "satellite:NDMI",
+                                     "weather", "personalization")})
         for kind in ("auto:weather", "auto:indices"):
             sources[kind] = self.storage.get_source(kind, request.field.field_id, cutoff)
         sources["images"] = self.storage.get_sources("image:", request.field.field_id, cutoff)
@@ -136,6 +147,31 @@ class Preparer:
                     message="No verified local layers available at as_of_date"))
         history = normalize_history(request.crop_history, request.history_gaps, request.as_of_date)
         prices = [MarketPrice.model_validate(row) for row in imported["prices"]["data"]] if imported.get("prices") else []
+        agrotender_prices = []
+        agrotender_error = imported.get("agrotender_error")
+        if "agrotender" in imported:
+            from app.adapters.agrotender import load_agrotender_prices
+            try:
+                agrotender_prices = load_agrotender_prices(imported["agrotender"], request.as_of_date)
+            except ValueError as exc:
+                agrotender_error = str(exc)
+        if agrotender_error:
+            errors.append(SourceError(source="agrotender", code="IMPORT_ERROR", message=agrotender_error))
+        economics_benchmarks = None
+        if region == "UA" or (region and region.startswith("UA-")):
+            for source in ("economics_benchmarks", "economics_oblasts"):
+                if source + "_error" in imported:
+                    errors.append(SourceError(source=source, code="IMPORT_ERROR",
+                                              message=imported[source + "_error"]))
+            if "economics_benchmarks" in imported and "economics_oblasts" in imported:
+                from app.adapters.economics_benchmarks import prepare_economic_benchmarks
+                try:
+                    economics_benchmarks, agrotender_prices = prepare_economic_benchmarks(
+                        imported["economics_benchmarks"], imported["economics_oblasts"],
+                        request.as_of_date, geom.geometry, region, agrotender_prices,
+                    )
+                except (ValueError, KeyError, TypeError) as exc:
+                    errors.append(SourceError(source="economics_benchmarks", code="IMPORT_ERROR", message=str(exc)))
         costs = {crop: CropCost.model_validate(cost) for crop, cost in imported["costs"]["data"].items()} if imported.get("costs") else {}
         rates = []
         if self.settings.prices_path or self.settings.exchange_rates_path:
@@ -190,7 +226,8 @@ class Preparer:
         snap = FieldFeatureSnapshot(snapshot_id="pending", field_id=request.field.field_id,
             geom_hash=geom.geom_hash, as_of_date=request.as_of_date, prepared_at=now, region=region,
             gaez=gaez, history=history, weather=weather, satellite=satellite,
-            field_signals=signals, prices=prices,
+            field_signals=signals, prices=prices, agrotender_prices=agrotender_prices,
+            economics_benchmarks=economics_benchmarks,
             exchange_rates=rates, costs_per_ha=costs, source_errors=errors, assumptions=assumptions,
             request_hash=self.request_hash(request, imported),
             input_hash=digest(request.model_dump(mode="json", by_alias=True, exclude_unset=True)),

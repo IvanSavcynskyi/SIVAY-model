@@ -53,6 +53,19 @@ def test_failed_forecast_preserves_available_history():
     assert data["forecast_error"] == "PUBLIC_FORECAST_UNAVAILABLE"
 
 
+@pytest.mark.parametrize("hour,expected_run", [
+    (1, "2026-08-31T00:00"), (7, "2026-09-01T00:00"), (20, "2026-09-01T00:00")])
+def test_daily_forecast_selects_published_midnight_run(hour, expected_run):
+    def respond(req):
+        if "single-runs" in req.url.host:
+            assert req.url.params["run"] == expected_run
+            assert "daily" in req.url.params
+        return httpx.Response(200, json={"daily": {"time": ["2026-08-30"], "precipitation_sum": [1]}})
+    data = PublicWeather(httpx.MockTransport(respond), clock=lambda: NOW.replace(hour=hour)).collect(field_geometry())
+    assert data["forecast_error"] is None
+    assert data["model_run"].startswith(expected_run)
+
+
 def test_sentinel_cog_native_swir_grid_radiometric_offsets_and_quality(tmp_path):
     files = {}
     for band, number, scale in (("red", 2000, .0025), ("nir", 4000, .0025),
@@ -94,9 +107,10 @@ def test_sentinel_cog_native_swir_grid_radiometric_offsets_and_quality(tmp_path)
 def test_automatic_refresh_persists_caches_and_never_fetches_historical_requests(tmp_path, monkeypatch):
     import app.automatic as automatic
     class FrozenClock(datetime):
+        current = NOW
         @classmethod
         def now(cls, tz=None):
-            return NOW
+            return cls.current
     monkeypatch.setattr(automatic, "datetime", FrozenClock)
     calls = []
     class Weather:
@@ -124,7 +138,34 @@ def test_automatic_refresh_persists_caches_and_never_fetches_historical_requests
     refresh_automatic(historical, field_geometry(), {}, settings, storage, errors)
     assert len(calls) == 2
     assert storage.get_source("auto:weather", req.field.field_id, datetime(2026, 8, 31, tzinfo=timezone.utc)) is None
+    # A failed provider retries after one minute; healthy weather stays cached.
+    FrozenClock.current = NOW + timedelta(seconds=61)
+    refresh_automatic(req, field_geometry(), imported, settings, storage, errors)
+    assert calls.count("weather") == 1
+    assert calls.count("indices") == 2
     storage.close()
+
+
+def test_failed_source_snapshot_cache_expires_before_healthy_source_cache(monkeypatch):
+    from app.prepare import Preparer
+    from app.rules import load_rules
+    import app.prepare as preparation
+
+    class FrozenClock(datetime):
+        current = NOW
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(preparation, "datetime", FrozenClock)
+    preparer = Preparer(Settings(database_url="sqlite://"), load_rules("rules"))
+    failed = {"auto:weather": {"data": {"error": "AUTOMATIC_WEATHER_UNAVAILABLE"}}}
+    healthy = {"auto:weather": {"data": {"weather": {}}}}
+    failed_hash = preparer.request_hash(request(), failed)
+    healthy_hash = preparer.request_hash(request(), healthy)
+    FrozenClock.current += timedelta(seconds=61)
+    assert preparer.request_hash(request(), failed) != failed_hash
+    assert preparer.request_hash(request(), healthy) == healthy_hash
 
 
 def test_http_coordinate_request_fetches_weights_caches_and_replays(tmp_path, monkeypatch):

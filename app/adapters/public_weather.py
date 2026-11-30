@@ -12,8 +12,9 @@ DAILY = {"tmin": "temperature_2m_min", "tmax": "temperature_2m_max",
 logger = logging.getLogger(__name__)
 
 
-def fetch_json(method, url, *, transport=None, params=None, payload=None):
-    with httpx.Client(transport=transport, timeout=15, follow_redirects=False) as client:
+def fetch_json(method, url, *, transport=None, params=None, payload=None, timeout=15):
+    with httpx.Client(transport=transport, timeout=httpx.Timeout(timeout, connect=10),
+                      follow_redirects=False) as client:
         for attempt in range(3):
             try:
                 response = client.request(method, url, params=params, json=payload)
@@ -43,7 +44,7 @@ class PublicWeather:
                   "daily": ",".join(DAILY.values())}
         # IFS analysis has a shorter publication delay than ERA5-Land. Keep one
         # model for all history windows, with actual retrieval-time availability.
-        history = fetch_json("GET", "https://archive-api.open-meteo.com/v1/archive", transport=self.transport,
+        history = fetch_json("GET", "https://archive-api.open-meteo.com/v1/archive", transport=self.transport, timeout=60,
             params=common | {"start_date": (now.date()-timedelta(days=35)).isoformat(),
                 "end_date": (now.date()-timedelta(days=2)).isoformat(), "models": "ecmwf_ifs",
                 "hourly": "soil_moisture_0_to_7cm"})
@@ -51,11 +52,12 @@ class PublicWeather:
         records = self._records(history, "reanalysis", "open-meteo:ecmwf_ifs", retrieved)
         # A model run is selected explicitly. Its initialization and the observed
         # time of public access remain distinct; no past availability is guessed.
-        cycle = (now - timedelta(hours=6)).replace(hour=((now-timedelta(hours=6)).hour//12)*12,
-                                                   minute=0, second=0, microsecond=0)
+        # Daily aggregates are only accepted for midnight UTC single runs.
+        # Leave six hours for publication; before 06 UTC use yesterday's run.
+        cycle = (now - timedelta(hours=6)).replace(hour=0, minute=0, second=0, microsecond=0)
         try:
             forecast = fetch_json("GET", "https://single-runs-api.open-meteo.com/v1/forecast",
-                transport=self.transport, params=common | {"models": "ecmwf_ifs",
+                transport=self.transport, timeout=60, params=common | {"models": "ecmwf_ifs",
                     "run": cycle.strftime("%Y-%m-%dT%H:%M"),
                     "forecast_days": 10})
             records += self._records(forecast, "forecast", "open-meteo:ecmwf_ifs:single-run",

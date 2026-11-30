@@ -126,6 +126,28 @@ def recommendation_response(result: RecommendationResult,
         warnings.append("Частина джерел даних недоступна; результат враховує наявні дані.")
     if result.provenance.demo:
         warnings.insert(0, "Демонстраційний результат на синтетичних даних.")
+    for crop in result.results:
+        if crop.economics is None:
+            continue
+        warnings.extend(f"{crop.name_uk}. {note}" for note in crop.economics.benchmark_notes)
+        for quote in crop.economics.historical_prices:
+            measurement = (f"{quote.currency}/{quote.unit}" if quote.currency and quote.unit
+                           else "валюту й одиницю не підтверджено")
+            warnings.append(f"AgroTender, архів: {quote.commodity}, {quote.region}, "
+                            f"{quote.price_date} — {quote.amount:g} ({measurement}).")
+            freight = quote.road_freight
+            if freight:
+                warnings.append(f"Автодоставка від поля до орієнтира в області {quote.region}: "
+                                f"приблизно {freight.distance_km} км і "
+                                f"{freight.low_uah_t}–{freight.high_uah_t} грн/т.")
+                if quote.currency == "UAH" and quote.unit == "t" and (quote.basis or "").upper() in {"CPT", "DAP"}:
+                    warnings.append(f"{quote.commodity}, {quote.region}, {quote.price_date}. "
+                                    f"Історична ціна мінус орієнтовний фрахт: "
+                                    f"{quote.amount - freight.high_uah_t:g}–"
+                                    f"{quote.amount - freight.low_uah_t:g} грн/т.")
+            elif quote.transport == "Залізниця":
+                warnings.append(f"Залізнична доставка до {quote.region} потребує станцій "
+                                "відправлення й призначення для розрахунку.")
     if any(crop.economics and not crop.economics.complete and (
             crop.economics.price or crop.economics.yield_t_ha or crop.economics.costs_uah_ha is not None)
            for crop in result.results):

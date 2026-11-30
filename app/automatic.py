@@ -11,6 +11,17 @@ COLLECTION_VERSION = "public-field-data-1.0.0"
 logger = logging.getLogger(__name__)
 
 
+def source_failed(document):
+    return bool(document and (document["data"].get("error") or document["data"].get("forecast_error")))
+
+
+def refresh_interval(settings, imported):
+    interval = min(settings.automatic_weather_ttl_seconds, settings.automatic_indices_ttl_seconds)
+    if any(source_failed(imported.get("auto:" + kind)) for kind in ("weather", "indices")):
+        interval = min(interval, settings.automatic_error_ttl_seconds)
+    return interval
+
+
 def refresh_automatic(request, geometry, imported, settings, storage, errors):
     if not settings.automatic_sources_enabled or settings.demo or settings.ranking_profile != "personalized":
         return
@@ -46,6 +57,8 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors):
         cached = imported.get(key)
         matches = bool(cached and cached["data"].get("geom_hash") == geometry.geom_hash
                        and cached["data"].get("collection_version") == COLLECTION_VERSION)
+        if source_failed(cached):
+            ttl = min(ttl, settings.automatic_error_ttl_seconds)
         fresh = matches and (now-datetime.fromisoformat(cached["available_at"].replace("Z", "+00:00"))).total_seconds() < ttl
         if fresh:
             continue

@@ -7,11 +7,12 @@ are inferred here. FX records need available_at in addition to the rate date.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from statistics import median
 
 from app.adapters.prices import filter_exchange_rates, filter_prices
 from app.domain import (
-    ContractPrice, CropCost, CropVariant, EconomicsResult, FieldFeatureSnapshot,
+    AgrotenderQuote, ContractPrice, CropCost, CropVariant, EconomicsInput, EconomicsResult, FieldFeatureSnapshot,
     MarketPrice, NormalizedPrice, RecommendationRequest, RuleSet, ScenarioValues,
     as_of_cutoff,
 )
@@ -128,17 +129,61 @@ def compute_economics(
     crop: CropVariant, request: RecommendationRequest,
     snapshot: FieldFeatureSnapshot, rules: RuleSet,
 ) -> EconomicsResult:
+    result = _compute_economics(crop, request, snapshot, rules)
+    if (result.complete or (result.price and result.price.source == "user_contract")
+            or snapshot.demo or snapshot.as_of_date != request.as_of_date
+            or not snapshot.region or not (snapshot.region == "UA" or snapshot.region.startswith("UA-"))):
+        return result
+
+    cutoff = as_of_cutoff(request.as_of_date)
+    by_commodity: dict[str, list[AgrotenderQuote]] = defaultdict(list)
+    for quote in snapshot.agrotender_prices:
+        if (crop.id in quote.crop_ids and quote.available_at <= cutoff
+                and quote.price_date <= request.as_of_date
+                and (result.price is None or quote.price_date > result.price.price_date)):
+            by_commodity[quote.commodity].append(quote)
+    region = snapshot.economics_benchmarks.region if snapshot.economics_benchmarks else snapshot.region
+    for commodity in sorted(by_commodity):
+        candidates = by_commodity[commodity]
+        local = [quote for quote in candidates if quote.region == region]
+        scope = local or candidates
+        latest = max(quote.price_date for quote in scope)
+        result.historical_prices.extend(sorted(
+            (quote for quote in scope if quote.price_date == latest),
+            key=lambda quote: (quote.region, quote.quote_id),
+        ))
+    return result
+
+
+def _compute_economics(
+    crop: CropVariant, request: RecommendationRequest,
+    snapshot: FieldFeatureSnapshot, rules: RuleSet,
+) -> EconomicsResult:
     """Use only cutoff-safe observations and explicit/reviewed numeric assumptions."""
     result = EconomicsResult()
-    if request.economics is None:
+    benchmarks = snapshot.economics_benchmarks
+    if request.economics is None and benchmarks is None:
         result.issues.append("ECON_INPUT_MISSING")
         return result
     if snapshot.as_of_date != request.as_of_date:
         result.issues.append("ECON_SNAPSHOT_AS_OF_MISMATCH")
         return result
+    if request.economics is None:
+        request = request.model_copy(update={"economics": EconomicsInput()})
     econ = request.economics
     cost = econ.costs_per_ha.get(crop.id)
+    benchmark_cost = None
     result.yield_t_ha = _yield(crop, request, snapshot)
+    if benchmarks:
+        if result.yield_t_ha is None and crop.id in benchmarks.yields:
+            result.yield_t_ha = benchmarks.yields[crop.id]
+            result.benchmark_notes.append(f"Урожайність — орієнтир за статистикою ({result.yield_t_ha.source}).")
+        cost = cost or snapshot.costs_per_ha.get(crop.id)
+        if cost is None and crop.id in benchmarks.costs:
+            benchmark_cost = benchmarks.costs[crop.id]
+            cost = CropCost(value=benchmark_cost.value_uah_ha)
+            result.costs_uah_ha = cost.value
+            result.benchmark_notes.append(f"Виробничі витрати — орієнтир ({benchmark_cost.source}).")
     if result.yield_t_ha is None:
         result.issues.append("ECON_YIELD_MISSING")
     else:
@@ -159,12 +204,13 @@ def compute_economics(
         result.price, consumed_logistics, issues = _normalize(contracts[0], request, snapshot, cost)
         result.issues.extend(issues)
     else:
+        region = benchmarks.region if benchmarks else snapshot.region
         rows = [row for row in filter_prices(snapshot.prices, request.as_of_date)
                 if row.crop in {crop.id, crop.parent_crop}
                 and crop.commodity_spec is not None and row.commodity_spec == crop.commodity_spec
-                and snapshot.region is not None
-                and (row.region == snapshot.region or (row.region == "UA" and
-                     (snapshot.region == "UA" or snapshot.region.startswith("UA-"))))
+                and region is not None
+                and (row.region == region or (row.region == "UA" and
+                     (region == "UA" or region.startswith("UA-"))))
                 and row.delivery_period in {None, "spot"}]
         if not rows:
             result.issues.append("ECON_PRICE_MISSING")
@@ -243,8 +289,9 @@ def compute_economics(
     result.costs_uah_ha = costs["base"]
     result.margin_uah_ha = ScenarioValues(**margins)
     result.transformations.append(
-        f"cost_s: user {cost.value} UAH/ha + yield_s × ({drying} drying + {logistics} logistics) UAH/t; "
+        f"cost_s: {'benchmark' if benchmark_cost else 'user'} "
+        f"{cost.value} UAH/ha + yield_s × ({drying} drying + {logistics} logistics) UAH/t; "
         f"includes={cost.includes}; costs(low/base/high)={costs['low']}/{costs['base']}/{costs['high']}")
     result.transformations.append("margin scenarios: revenue_s − cost_s; not profit")
-    result.complete = True
+    result.complete = not result.benchmark_notes
     return result

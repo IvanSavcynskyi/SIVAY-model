@@ -346,12 +346,17 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         "type": "Feature", "properties": {"region": "UA-32"}, "geometry": {
             "type": "Polygon", "coordinates": [[[34, 49], [36, 49], [36, 50],
                                                      [34, 50], [34, 49]]]}}]}))
+    archive = tmp_path / "agrotender.csv"
+    header = ("trade_date,trade_time,buyer,crop,basis_type,price_producer,"
+              "region,transport,available_at\n")
+    quote = "2023-12-01,12:00,1,Пшениця 3 клас,,8800,Одеська,Авто,2026-08-01T00:00:00Z\n"
+    archive.write_text(header + quote + quote, encoding="utf-8")
     service = RecommendationService(Settings(
         database_url=f"sqlite:///{tmp_path / 'integration.db'}", demo=False,
         ranking_profile="gaez_baseline", gaez_root=tmp_path,
         gaez_manifest=tmp_path / "manifest.json", regions_path=boundary,
         prices_path=None, exchange_rates_path=None, satellite_path=None,
-        weather_path=None, weather_enabled=False,
+        weather_path=None, weather_enabled=False, agrotender_prices_path=archive,
     ))
     payload = case().request.model_dump(mode="json", by_alias=True)
     field = payload["field"]["field_id"]
@@ -364,6 +369,14 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
                                     "available_at": history.json()["available_at"]}]
         costs = client.put(f"/v1/fields/{field}/costs", json={"wheat_spring": {"value": 12345}})
         assert costs.status_code == 200, costs.text
+        fallback_response = client.post("/v1/recommendations", json=payload)
+        assert fallback_response.status_code == 200, fallback_response.text
+        fallback = fallback_response.json()
+        reference = fallback["results"][0]["economics"]
+        assert reference["price_uah_t"] is reference["margin_uah_field"] is None
+        historical, = [warning for warning in fallback["warnings"] if warning.startswith("AgroTender")]
+        assert historical == ("AgroTender, архів: Пшениця 3 клас, UA-51, 2023-12-01 — "
+                              "8800 (валюту й одиницю не підтверджено).")
         price = client.post("/v1/prices/import", json={
             "csv": "crop,price\nwheat_spring,8500\n", "currency": "UAH", "unit": "t",
             "price_date": "2026-08-31", "published_at": "2026-08-31T08:00:00Z",
@@ -380,6 +393,10 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         row = first["results"][0]
         assert row["crop_id"] == "wheat_spring"
         assert row["economics"]["price_uah_t"] == 8500
+        assert not any(warning.startswith("AgroTender") for warning in first["warnings"])
+        assert row["score"] == fallback["results"][0]["score"]
+        assert client.post("/v1/recommendations", json=payload,
+                           params={"snapshot_id": fallback["snapshot_id"]}).json() == fallback
         assert all(row["economics"][key] is None
                    for key in ("yield_t_field", "revenue_uah_field", "margin_uah_field"))
         assert row["economics"]["price_date"] == "2026-08-31"

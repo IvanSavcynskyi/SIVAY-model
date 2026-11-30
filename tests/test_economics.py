@@ -1,8 +1,12 @@
 from copy import deepcopy
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pytest
+from shapely.geometry import Point
 
+from app.adapters.agrotender import load_agrotender_prices
+from app.adapters.economics_benchmarks import prepare_economic_benchmarks
 from app.adapters.prices import filter_exchange_rates, filter_prices, load_prices_csv
 from app.domain import (
     ContractPrice, CropHistoryRecord, CropVariant, ExchangeRate, FieldFeatureSnapshot, MarketPrice, RankingParameters,
@@ -53,6 +57,40 @@ def test_complete_economics_matches_worked_example_and_never_claims_rank_applica
     assert result.margin_uah_ha.low == 2512.5
     assert result.transformations and "p1" in " ".join(result.transformations)
     assert args == before
+
+
+def test_public_benchmarks_use_regional_series_and_keep_archival_freight_reference_only():
+    data = Path("rules/economics/benchmarks.json").read_text(encoding="utf-8")
+    oblasts = Path("rules/economics/ukraine-oblasts.geojson").read_text(encoding="utf-8")
+    archive = Path("examples/agrotender-prices.csv").read_text(encoding="utf-8")
+    as_of = date(2026, 11, 30)
+    quotes = load_agrotender_prices(archive, as_of)
+    references, enriched = prepare_economic_benchmarks(data, oblasts, as_of, Point(34.5, 49.6), "UA", quotes)
+    assert references.region == "UA-53"
+    assert len(references.costs) == len(references.yields) == 12
+    assert references.yields["maize_grain"].source.startswith("Держстат, UA-53")
+    assert references.costs["wheat_winter"].value_uah_ha == 30184.8
+    same_region = next(row for row in enriched if row.region == "UA-53" and row.transport == "Авто")
+    odessa = next(row for row in enriched if row.region == "UA-51" and row.transport == "Авто")
+    assert same_region.road_freight.distance_km < odessa.road_freight.distance_km
+    assert same_region.road_freight.low_uah_t < odessa.road_freight.low_uah_t
+    assert all(row.road_freight is None for row in enriched if row.transport == "Залізниця")
+
+    crop, request, snapshot, rules = inputs()
+    request.as_of_date = snapshot.as_of_date = as_of
+    snapshot.prices = []
+    snapshot.economics_benchmarks = references
+    snapshot.agrotender_prices = enriched
+    result = compute_economics(crop, request, snapshot, rules)
+    assert result.historical_prices and result.benchmark_notes == []
+    assert result.price is result.revenue_uah_ha is result.margin_uah_ha is None
+    assert result.yield_t_ha.base == request.economics.expected_yield_t_ha[crop.id].base
+
+    request.economics = None
+    result = compute_economics(crop, request, snapshot, rules)
+    assert result.costs_uah_ha == 30184.8
+    assert result.yield_t_ha == references.yields[crop.id]
+    assert not result.complete and not result.applied_to_rank
 
 
 def test_without_costs_revenue_remains_informational():

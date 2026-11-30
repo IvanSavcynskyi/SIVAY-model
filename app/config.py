@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     gaez_manifest: Path | None = None
     regions_path: Path | None = Path("data/regions.geojson")
     prices_path: Path | None = None
+    agrotender_prices_path: Path = Path("examples/agrotender-prices.csv")
+    economics_benchmarks_path: Path = Path("rules/economics/benchmarks.json")
+    economics_oblasts_path: Path = Path("rules/economics/ukraine-oblasts.geojson")
     exchange_rates_path: Path | None = None
     satellite_path: Path | None = None
     weather_path: Path | None = None
@@ -25,6 +28,7 @@ class Settings(BaseSettings):
     automatic_sources_enabled: bool = True
     automatic_weather_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     automatic_indices_ttl_seconds: int = Field(default=21600, ge=60, le=604800)
+    automatic_error_ttl_seconds: int = Field(default=60, ge=10, le=3600)
     cors_origins: list[str] = Field(default_factory=list)
     api_key: SecretStr | None = Field(default=None, min_length=32)
     job_max_attempts: int = 3

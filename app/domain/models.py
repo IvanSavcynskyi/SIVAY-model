@@ -590,6 +590,41 @@ class MarketPrice(Model):
     source_reliability: Literal["high", "medium", "low"]
 
 
+class RoadFreightEstimate(Model):
+    distance_km: int = Field(ge=0)
+    low_uah_t: int = Field(gt=0)
+    high_uah_t: int = Field(gt=0)
+    destination: str
+    source: str
+
+
+class AgrotenderQuote(Model):
+    quote_id: str
+    crop_ids: tuple[str, ...]
+    commodity: str
+    amount: float = Field(gt=0)
+    currency: Literal["UAH", "USD", "EUR"] | None = None
+    unit: Literal["t", "kg"] | None = None
+    price_date: date
+    available_at: AwareDatetime
+    region: str
+    basis: str | None = None
+    transport: str | None = None
+    road_freight: RoadFreightEstimate | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class BenchmarkCost(Model):
+    value_uah_ha: float = Field(gt=0)
+    source: str
+    available_on: date
+
+
+class EconomicsBenchmarks(Model):
+    region: str = "UA"
+    yields: dict[str, ScenarioValues] = Field(default_factory=dict)
+    costs: dict[str, BenchmarkCost] = Field(default_factory=dict)
+
+
 class ExchangeRate(Model):
     date: date
     currency: str
@@ -618,6 +653,8 @@ class EconomicsResult(Model):
     applied_to_rank: bool = False
     complete: bool = False
     price: NormalizedPrice | None = None
+    historical_prices: list[AgrotenderQuote] = Field(default_factory=list, exclude_if=lambda rows: not rows)
+    benchmark_notes: list[str] = Field(default_factory=list, exclude_if=lambda notes: not notes)
     yield_t_ha: ScenarioValues | None = None
     revenue_uah_ha: ScenarioValues | None = None
     costs_uah_ha: float | None = None
@@ -645,6 +682,8 @@ class FieldFeatureSnapshot(Model):
     satellite: SatelliteFeatures = Field(default_factory=SatelliteFeatures)
     field_signals: FieldSignals = Field(default_factory=FieldSignals)
     prices: list[MarketPrice] = Field(default_factory=list)
+    agrotender_prices: list[AgrotenderQuote] = Field(default_factory=list, exclude_if=lambda rows: not rows)
+    economics_benchmarks: EconomicsBenchmarks | None = Field(default=None, exclude_if=lambda value: value is None)
     exchange_rates: list[ExchangeRate] = Field(default_factory=list)
     costs_per_ha: dict[str, CropCost] = Field(default_factory=dict)
     source_errors: list[SourceError] = Field(default_factory=list)
