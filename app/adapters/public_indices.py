@@ -6,6 +6,7 @@ import math
 import time
 from urllib.parse import urlsplit
 
+import httpx
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
@@ -24,6 +25,9 @@ ASSET_HOSTS = {"sentinel-cogs.s3.us-west-2.amazonaws.com",
                "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"}
 
 
+MAX_SENTINEL_AGE_DAYS = 90
+
+
 class NoUsableSentinelScenes(ValueError):
     """A successful search with no scenes or no clear index pixels."""
 
@@ -32,27 +36,69 @@ class PublicIndices:
     def __init__(self, transport=None, opener=rasterio.open, clock=lambda: datetime.now(timezone.utc)):
         self.transport, self.opener, self.clock = transport, opener, clock
 
-    def collect(self, geometry):
+    def collect(self, geometry, *, min_valid_fraction=.8):
         now = self.clock().astimezone(timezone.utc)
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        recent_start = today - timedelta(days=30)
+        recent, rejected, last_error, empty_scenes = self._scan(
+            geometry, recent_start, now, min_valid_fraction, target=3)
+        fallback_error = None
+        low_coverage = False
+        if not any(scene[0][0] >= min_valid_fraction for scene in recent.values()):
+            try:
+                older, older_rejected, older_error, older_empty = self._scan(
+                    geometry, today - timedelta(days=MAX_SENTINEL_AGE_DAYS),
+                    recent_start - timedelta(microseconds=1), min_valid_fraction, target=1)
+            except (httpx.HTTPError, ValueError):
+                if not recent:
+                    raise
+                fallback_error = "SENTINEL_FALLBACK_UNAVAILABLE"
+            else:
+                rejected.extend(older_rejected)
+                empty_scenes += older_empty
+                last_error = older_error or last_error
+                for day, scene in older.items():
+                    if scene[0][0] >= min_valid_fraction:
+                        scene[1]["seasonal_fallback"] = True
+                        recent[day] = scene
+                    else:
+                        low_coverage = True
+        if not recent:
+            if low_coverage:
+                raise NoUsableSentinelScenes("SENTINEL_LOW_COVERAGE")
+            if last_error is None:
+                raise NoUsableSentinelScenes("SENTINEL_NO_VALID_PIXELS" if empty_scenes else "SENTINEL_NO_SCENES")
+            raise ValueError("NO_USABLE_SENTINEL_SCENES: " + last_error)
+        # Overlapping tiles from one pass must not masquerade as a trend.
+        selected = sorted(recent.items(), key=lambda entry: (
+            entry[1][0][0] >= min_valid_fraction, entry[0]), reverse=True)[:3]
+        scenes = [value[1] for _, value in selected]
+        series = [s.model_dump(mode="json") for _, value in selected for s in value[2]]
+        return {"indices": series, "images": scenes, "rejected_scenes": rejected,
+                "retrieved_at": self.clock().astimezone(timezone.utc).isoformat(),
+                **({"error": fallback_error} if fallback_error else {})}
+
+    def _scan(self, geometry, start, end, min_valid_fraction, *, target):
         document = fetch_json("POST", "https://earth-search.aws.element84.com/v1/search", transport=self.transport,
             payload={"collections": ["sentinel-2-c1-l2a"], "intersects": geometry.geojson,
-                "datetime": f"{(now-timedelta(days=30)).isoformat()}/{now.isoformat()}",
+                "datetime": f"{start.isoformat()}/{end.isoformat()}",
                 "limit": 30, "sortby": [{"field": "properties.datetime", "direction": "desc"}]})
         by_day, rejected, last_error = {}, [], None
         seen_ids, empty_scenes = set(), 0
         features = document.get("features")
         if not isinstance(features, list):
             raise ValueError("INVALID_STAC_RESPONSE")
-        dates = {}
-        for item in features[:30]:
-            dates.setdefault(str(item.get("properties", {}).get("datetime", ""))[:10], []).append(item)
-        # Try one scene from each date before alternate overlapping tiles. A
-        # cloudy newest pass must not exhaust the window budget before history.
-        features = [items[position] for position in range(max((len(v) for v in dates.values()), default=0))
-                    for items in dates.values() if position < len(items)]
+        if target > 1:
+            # Give distinct dates a chance before reading alternate overlapping tiles.
+            dates = {}
+            for item in features[:30]:
+                dates.setdefault(str(item.get("properties", {}).get("datetime", ""))[:10], []).append(item)
+            features = [items[position] for position in range(max((len(v) for v in dates.values()), default=0))
+                        for items in dates.values() if position < len(items)]
         started, processed = time.monotonic(), 0
         for item in features[:30]:
-            if sum(value[0][0] >= .8 for value in by_day.values()) >= 3 or processed >= 8 or time.monotonic()-started > 60:
+            if (sum(value[0][0] >= min_valid_fraction for value in by_day.values()) >= target
+                    or processed >= 8 or time.monotonic() - started > 60):
                 break
             try:
                 scene_id = item["id"]
@@ -60,10 +106,10 @@ class PublicIndices:
                     continue
                 seen_ids.add(scene_id)
                 acquired = datetime.fromisoformat(item["properties"]["datetime"].replace("Z", "+00:00"))
-                if not now-timedelta(days=30) <= acquired <= now:
+                if not start <= acquired <= end:
                     continue
                 day = acquired.date()
-                if day in by_day and by_day[day][0][0] >= .8:
+                if day in by_day and by_day[day][0][0] >= min_valid_fraction:
                     continue
                 if not shape(item["geometry"]).intersects(geometry.geometry):
                     continue
@@ -83,17 +129,7 @@ class PublicIndices:
                     empty_scenes += 1
                 else:
                     last_error = str(exc)
-        if not by_day:
-            if last_error is None:
-                raise NoUsableSentinelScenes("SENTINEL_NO_VALID_PIXELS" if empty_scenes else "SENTINEL_NO_SCENES")
-            raise ValueError("NO_USABLE_SENTINEL_SCENES" + (": " + last_error if last_error else ""))
-        # Distinct acquisition dates are needed for a trend. Overlapping tiles
-        # from one pass never consume all slots or masquerade as vegetation change.
-        selected = sorted(by_day.items(), key=lambda entry: (entry[1][0][0] >= .8, entry[0]), reverse=True)[:3]
-        scenes = [value[1] for _, value in selected]
-        series = [s.model_dump(mode="json") for _, value in selected for s in value[2]]
-        return {"indices": series, "images": scenes, "rejected_scenes": rejected,
-                "retrieved_at": self.clock().astimezone(timezone.utc).isoformat()}
+        return by_day, rejected, last_error, empty_scenes
 
     def _window_image(self, item, geometry, acquired):
         assets = item["assets"]

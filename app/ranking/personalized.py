@@ -8,7 +8,7 @@ from app.ranking.baseline import recommend_baseline
 from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
-ALGORITHM_VERSION = "personalized-2.1.0"
+ALGORITHM_VERSION = "personalized-2.2.0"
 ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
 
 
@@ -78,24 +78,46 @@ def _rule(rule, crop, req, snap, plan):
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Дата посіву не відповідає цільовому сезону цієї культури; уточніть план посіву.", **facts)
     horizon = min(7, rule.horizon_days) if rule.metric.startswith("forecast.") else rule.horizon_days
-    if not 0 <= (plan.when - req.as_of_date).days <= horizon:
-        return _assessment(rule.id, rule.source, "not_applicable", 0,
-            "Умови на поточну дату не поширюються на цей строк посіву.", outside_horizon=True, **facts)
+    signals = snap.field_signals
+    until_sowing = (plan.when - req.as_of_date).days
+    metric = rule.metric
+    if not 0 <= until_sowing <= horizon:
+        historical_horizon = rule.historical_horizon_days
+        if metric.startswith(("NDVI.", "NDMI.")):
+            metric = "history." + metric
+        observed = signals.metric_dates.get(metric)
+        lead = (plan.when - observed).days if observed and observed <= req.as_of_date else None
+        if (historical_horizon is None or until_sowing < 0 or lead is None
+                or lead >= historical_horizon or metric not in signals.metrics):
+            return _assessment(rule.id, rule.source, "not_applicable", 0,
+                "Умови на поточну дату не поширюються на цей строк посіву.", outside_horizon=True, **facts)
+        scale = .25 * min(1, (historical_horizon - lead) / (historical_horizon - horizon))
+        facts.update(historical=True, historical_horizon_days=historical_horizon,
+                     observed_at=observed.isoformat(), days_from_observation_to_sowing=lead,
+                     weight_multiplier=scale)
     if rule.requires_vegetation:
-        cover = snap.field_signals.metrics.get("NDVI.mean")
+        cover = signals.metrics.get("NDVI.mean")
+        if facts.get("historical"):
+            ndvi = signals.indices.get("NDVI", {})
+            cover = ndvi.get("mean") if ndvi.get("date") == facts["observed_at"] else None
         facts.update(vegetation_ndvi=cover, vegetation_threshold=rule.vegetation_threshold)
         if cover is None:
-            return _assessment(rule.id, rule.source, "unknown", rule.priority,
+            return _assessment(rule.id, rule.source, "not_applicable" if facts.get("historical") else "unknown", rule.priority,
                 "Потрібен свіжий NDVI для перевірки застосовності індексної поправки.", **facts)
         if cover < rule.vegetation_threshold:
             return _assessment(rule.id, rule.source, "not_applicable", 0,
                 "Індексна поправка для рослинності не застосовується за низького рослинного покриву.", **facts)
-    value = snap.field_signals.metrics.get(rule.metric)
-    facts.update(value=value, sources=snap.field_signals.metric_sources.get(rule.metric, []))
+    value = signals.metrics.get(metric)
+    facts.update(value=value, sources=signals.metric_sources.get(metric, []))
     if value is None:
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Для правила немає свіжих даних достатньої якості; пропуск не вважається сприятливими умовами.", **facts)
     risk = value < rule.threshold if rule.operator == "lt" else value > rule.threshold
+    if facts.get("historical"):
+        text = ("Історичний дефіцит атмосферного зволоження." if metric.startswith("weather.")
+                else f"Зафіксовано історичне зниження {rule.metric.split('.')[0]} за наявності рослинності.")
+        return _assessment(rule.id, rule.source, "risk" if risk else "pass", rule.priority,
+                           text if risk else "Історичний показник не вказує на ризик за цим правилом.", **facts)
     return _assessment(rule.id, rule.source, "risk" if risk else "pass", rule.priority,
         rule.explanation_uk if risk else f"Умова ризику «{rule.id}» не спрацювала.", **facts)
 

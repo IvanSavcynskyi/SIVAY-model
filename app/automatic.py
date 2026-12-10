@@ -8,8 +8,9 @@ from app.adapters.public_weather import PublicWeather
 from app.domain import SourceError, as_of_cutoff
 
 COLLECTION_VERSION = "public-field-data-1.1.0"
+INDICES_COLLECTION_VERSION = "public-sentinel-1.2.0"
 logger = logging.getLogger(__name__)
-NO_IMAGERY_CODES = {"SENTINEL_NO_VALID_PIXELS", "SENTINEL_NO_SCENES"}
+NO_IMAGERY_CODES = {"SENTINEL_NO_VALID_PIXELS", "SENTINEL_NO_SCENES", "SENTINEL_LOW_COVERAGE"}
 
 
 def source_failed(document):
@@ -24,7 +25,7 @@ def refresh_interval(settings, imported):
     return interval
 
 
-def refresh_automatic(request, geometry, imported, settings, storage, errors):
+def refresh_automatic(request, geometry, imported, settings, storage, errors, *, policy=None):
     if not settings.automatic_sources_enabled or settings.demo or settings.ranking_profile != "personalized":
         return
     now = datetime.now(timezone.utc)
@@ -48,6 +49,9 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors):
         if "NDMI" in bands or {"nir", "swir"} <= bands.keys():
             indices.add("NDMI")
     own_indices = indices == {"NDVI", "NDMI"} or bool(settings.satellite_path)
+    if not own_indices and policy is None:
+        from app.personalize import resolve_policy
+        policy = resolve_policy(request, imported, settings)
     work = {}
     for kind, own, ttl, provider in (
         ("weather", own_weather, settings.automatic_weather_ttl_seconds, PublicWeather),
@@ -57,31 +61,34 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors):
             continue
         key = "auto:"+kind
         cached = imported.get(key)
-        matches = bool(cached and cached["data"].get("geom_hash") == geometry.geom_hash
-                       and cached["data"].get("collection_version") == COLLECTION_VERSION)
+        options = {"min_valid_fraction": policy.min_valid_fraction} if kind == "indices" else {}
+        version = INDICES_COLLECTION_VERSION if kind == "indices" else COLLECTION_VERSION
+        metadata = {"collection_version": version, "geom_hash": geometry.geom_hash, **options}
+        same_geometry = bool(cached and cached["data"].get("geom_hash") == geometry.geom_hash)
+        matches = same_geometry and all(cached["data"].get(key) == value for key, value in metadata.items())
         if source_failed(cached):
             ttl = min(ttl, settings.automatic_error_ttl_seconds)
         fresh = matches and (now-datetime.fromisoformat(cached["available_at"].replace("Z", "+00:00"))).total_seconds() < ttl
         if fresh:
             continue
-        work[kind] = (provider, cached if matches else None)
+        work[kind] = (provider, cached if same_geometry else None, options, metadata)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = {kind: executor.submit(provider().collect, geometry) for kind, (provider, _) in work.items()}
+        pending = {kind: executor.submit(provider().collect, geometry, **options)
+                   for kind, (provider, _, options, _) in work.items()}
         for kind, future in pending.items():
+            _, previous, _, metadata = work[kind]
             try:
                 data = future.result()
             except NoUsableSentinelScenes as exc:
-                previous = work[kind][1]
                 data = {**(previous["data"] if previous else {}), "error": str(exc)}
                 logger.info("Sentinel-2 has no usable field observations (%s)", exc)
             except Exception:
                 logger.warning("Automatic %s source unavailable", kind, exc_info=True)
                 # Optional network sources never remove usable GAEZ or crop
                 # history; failures are cached briefly and surfaced explicitly.
-                previous = work[kind][1]
                 data = dict(previous["data"]) if previous else {}
                 data["error"] = "AUTOMATIC_"+kind.upper()+"_UNAVAILABLE"
-            data.update(geom_hash=geometry.geom_hash, collection_version=COLLECTION_VERSION)
+            data.update(metadata)
             timestamp = datetime.now(timezone.utc)
             doc = {"field_id": request.field.field_id, "available_at": timestamp.isoformat(), "data": data}
             if storage:

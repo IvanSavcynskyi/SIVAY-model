@@ -80,8 +80,15 @@ def _score_explanation(crop: RankedCrop) -> str:
         score = f"Після поправок — {weighted.final_score.mid * 100:.1f} зі 100."
         reasons.append(score if weighted.complete else
                        score + " Бал враховує невизначеність умов посіву.")
-    elif any(item.outcome == "pass" and item.facts.get("weight", 0) > 0 for item in conditions):
+        historical_risks = [item.explanation_uk for item in conditions
+                            if item.outcome == "risk" and item.facts.get("historical")]
+        if historical_risks:
+            reasons.append("Враховано слабку історичну поправку. " + " ".join(historical_risks))
+    elif any(item.outcome == "pass" and item.facts.get("weight", 0) > 0
+             and not item.facts.get("historical") for item in conditions):
         reasons.append("За перевіреними умовами близького посіву бал збережено.")
+    elif any(item.outcome == "pass" and item.facts.get("historical") for item in conditions):
+        reasons.append("За перевіреними історичними умовами бал збережено.")
     risks = [item.explanation_uk for item in personal.assessments
              if item.outcome == "risk" and item.rule_id.startswith("rotation.")]
     return " ".join([*reasons, *risks[:1]])

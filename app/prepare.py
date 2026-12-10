@@ -67,7 +67,7 @@ class Preparer:
             imported = self._sources(request)
         return digest({"request": request.model_dump(mode="json", by_alias=True, exclude_unset=True),
                        "rules": self.rules.version, "sources": sources, "imported": imported,
-                       "demo": self.settings.demo, "prepare_version": "field-signals-2.3.0",
+                       "demo": self.settings.demo, "prepare_version": "field-signals-2.5.0",
                        "automatic": self.settings.automatic_sources_enabled,
                        "refresh_bucket": (int(datetime.now(timezone.utc).timestamp()) // refresh_interval(self.settings, imported)
                            if self.settings.automatic_sources_enabled and not self.settings.demo
@@ -217,11 +217,12 @@ class Preparer:
                 satellite = build_satellite_features(series, request.as_of_date)
             except (OSError, ValueError, KeyError) as exc:
                 errors.append(SourceError(source="satellite", code="IMPORT_ERROR", message=str(exc)))
+        from app.personalize import prepare_signals, resolve_policy
+        policy = resolve_policy(request, imported, self.settings)
         if (region == "UA" or (region and region.startswith("UA-"))) and any(gaez.values()):
             from app.automatic import refresh_automatic
-            refresh_automatic(request, geom, imported, self.settings, self.storage, errors)
-        from app.personalize import prepare_signals
-        signals = prepare_signals(request, geom, imported, self.settings, errors)
+            refresh_automatic(request, geom, imported, self.settings, self.storage, errors, policy=policy)
+        signals = prepare_signals(request, geom, imported, self.settings, errors, policy=policy)
         now = datetime.now(timezone.utc)
         snap = FieldFeatureSnapshot(snapshot_id="pending", field_id=request.field.field_id,
             geom_hash=geom.geom_hash, as_of_date=request.as_of_date, prepared_at=now, region=region,

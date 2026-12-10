@@ -1,5 +1,5 @@
 {
-  "version": "field-policy-2.0.0",
+  "version": "field-policy-2.1.0",
   "status": "experimental",
   "source": "SIVAY research policy; not regionally calibrated. Sunflower return interval: University of Minnesota, Risk Management Guide for Organic Producers, Alternative Crops, https://organicriskmanagement.umn.edu/sites/organicriskmanagement.umn.edu/files/2021-02/alternative_crops.pdf",
   "avoid_same_crop_predecessor": true,
@@ -16,6 +16,7 @@
       "group": "moisture",
       "priority": 1,
       "horizon_days": 14,
+      "historical_horizon_days": 120,
       "source": "Experimental engineering proxy P-ET0; -60 mm ramp and 0.15 cap are initial uncalibrated policy parameters, not crop yield losses. ET0 context: https://www.fao.org/4/s2022e/s2022e07.htm",
       "explanation_uk": "Опади за 30 діб нижчі за еталонну випаровуваність; застосовано обмежену поправку до умов близького посіву. Це не повна оцінка запасів води в ґрунті."
     },
@@ -44,6 +45,7 @@
       "group": "moisture",
       "priority": 1,
       "horizon_days": 14,
+      "historical_horizon_days": 90,
       "requires_vegetation": true,
       "vegetation_threshold": 0.3,
       "source": "Experimental field-condition heuristic; NDVI gate, change thresholds and weight require local calibration. NDMI measures vegetation water content: https://www.usgs.gov/landsat-missions/normalized-difference-moisture-index",
@@ -60,6 +62,7 @@
       "group": "vegetation",
       "priority": 1,
       "horizon_days": 14,
+      "historical_horizon_days": 90,
       "requires_vegetation": true,
       "vegetation_threshold": 0.3,
       "source": "SIVAY experimental field-condition heuristic; decline may reflect harvest or phenology. This bounded 0.05 adjustment is not a validated crop-specific response.",

@@ -102,6 +102,14 @@ def test_both_platform_indices_mean_only_and_compatible_trends():
     build_index_signals(entries, DAY, policy(), signals)
     assert "NDMI.delta" not in signals.metrics
 
+    entries = [(series("NDMI", .1, "2026-08-26"), "auto-indices:new"),
+               (series("NDMI", .3, "2026-07-28"), "auto-indices:seasonal")]
+    signals = FieldSignals()
+    build_index_signals(entries, DAY, policy(), signals)
+    assert signals.metrics["NDMI.mean"] == .1
+    assert "NDMI.delta" not in signals.metrics
+    assert len(signals.indices["NDMI"]["observations"]) == 2
+
 
 @pytest.mark.parametrize("entry,issue", [
     (series(valid_pixel_fraction=.2), "LOW_COVERAGE"),
@@ -302,7 +310,7 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         assert row.personalization.metrics["NDVI.mean"] == pytest.approx(.5)
         assert row.personalization.metrics["weather.precip_7d"] == 7
         assert row.personalization.risk_priority == 1
-        assert stored.provenance.algorithm_version == "personalized-2.1.0"
+        assert stored.provenance.algorithm_version == "personalized-2.2.0"
         assert first["results"][0]["score"] == row.ranking_score.mid
         assert "personalization" not in first["results"][0]
         snap = first["snapshot_id"]

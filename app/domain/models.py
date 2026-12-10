@@ -452,6 +452,8 @@ class PersonalizationRule(Model):
     threshold: float
     priority: Literal[1, 2, 3] = 1
     horizon_days: int = Field(default=14, ge=0, le=30)
+    historical_horizon_days: int | None = Field(default=None, ge=1, le=120,
+                                               exclude_if=lambda value: value is None)
     explanation_uk: str = Field(min_length=1)
     source: str = Field(min_length=1)
     weight: float = Field(default=0.15, ge=0, le=1)
@@ -462,6 +464,11 @@ class PersonalizationRule(Model):
 
     @model_validator(mode="after")
     def valid_ramp(self):
+        if self.historical_horizon_days is not None:
+            if self.metric not in {"weather.balance_30d", "NDVI.delta", "NDMI.delta"}:
+                raise ValueError("Historical adjustments require observed water balance or vegetation change")
+            if self.historical_horizon_days <= self.horizon_days:
+                raise ValueError("Historical horizon must exceed the near-sowing horizon")
         if self.full_risk_at is not None:
             if self.operator == "lt" and self.full_risk_at >= self.threshold:
                 raise ValueError("For lt rules full_risk_at must be below threshold")

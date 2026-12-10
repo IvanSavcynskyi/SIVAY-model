@@ -52,8 +52,27 @@ def build_index_signals(entries, as_of, policy: PersonalizationPolicy, signals: 
                    "source": source, "sensor": series.sensor,
                    "processing_version": series.processing_version,
                    "native_resolution_m": series.native_resolution_m,
-                   "observation_count": len(recent)}
+                   "observation_count": len(recent),
+                   "usable_for_ranking": age <= policy.max_index_age_days,
+                   "observations": [{"date": obs["date"].isoformat(), "mean": obs["mean"],
+                                     "median": obs.get("median"), "p10": obs.get("p10"), "p90": obs.get("p90"),
+                                     "valid_pixel_fraction": obs["valid_pixel_fraction"]}
+                                    for obs, _, _ in recent]}
         signals.indices[index] = summary
+        comparable = [entry for entry in recent[:-1]
+                      if entry[2].sensor == series.sensor
+                      and entry[2].processing_version == series.processing_version
+                      and entry[2].native_resolution_m == series.native_resolution_m]
+        historical = [entry for entry in comparable if
+                      (as_of - entry[0]["date"]).days <= 90 and (row["date"] - entry[0]["date"]).days <= 30]
+        if historical:
+            previous, previous_source, _ = historical[-1]
+            metric = f"history.{index}.delta"
+            signals.metrics[metric] = row["mean"] - previous["mean"]
+            signals.metric_dates[metric] = row["date"]
+            signals.metric_sources[metric] = [previous_source, source]
+            signals.source_availability[previous_source] = previous["available_at"]
+            signals.source_availability[source] = row["available_at"]
         if age > policy.max_index_age_days:
             signals.issues.append(f"{index}_STALE")
             continue
@@ -62,10 +81,9 @@ def build_index_signals(entries, as_of, policy: PersonalizationPolicy, signals: 
         signals.metric_dates[metric] = row["date"]
         signals.metric_sources[metric] = [source]
         signals.source_availability[source] = row["available_at"]
-        compatible = [entry for entry in recent[:-1]
-                      if entry[2].sensor == series.sensor
-                      and entry[2].processing_version == series.processing_version
-                      and entry[2].native_resolution_m == series.native_resolution_m
+        compatible = [entry for entry in comparable
+                      if (not entry[1].startswith("auto-indices:")
+                           or (as_of - entry[0]["date"]).days <= policy.max_index_age_days)
                       and (row["date"] - entry[0]["date"]).days <= policy.max_index_age_days]
         if compatible:
             previous, previous_source, _ = compatible[-1]

@@ -101,6 +101,30 @@ def test_public_benchmarks_use_regional_series_and_keep_archival_freight_referen
     assert not result.complete and not result.applied_to_rank
 
 
+def test_barley_uses_dated_regional_agrotender_price_for_margin():
+    archive = Path("examples/agrotender-prices.csv").read_text(encoding="utf-8")
+    as_of = date(2026, 12, 10)
+    assert all("barley_spring" not in quote.crop_ids
+               for quote in load_agrotender_prices(archive, date(2026, 12, 9)))
+    quotes = load_agrotender_prices(archive, as_of)
+    _, request, snapshot, rules = inputs()
+    crop = CropVariant(id="barley_spring", name_uk="Ячмінь ярий", family="cereals", season_type="spring")
+    request.as_of_date = snapshot.as_of_date = as_of
+    request.economics = None
+    snapshot.region = "UA-61"
+    snapshot.prices = []
+    snapshot.agrotender_scenarios = True
+    snapshot.economics_benchmarks, snapshot.agrotender_prices = prepare_economic_benchmarks(
+        Path("rules/economics/benchmarks.json").read_text(encoding="utf-8"),
+        Path("rules/economics/ukraine-oblasts.geojson").read_text(encoding="utf-8"),
+        as_of, Point(25.60, 49.55), snapshot.region, quotes)
+    result = compute_economics(crop, request, snapshot, rules)
+    assert result.price.source == "agrotender_archive" and result.price.price_date == as_of
+    assert result.price.base == 6000
+    assert result.margin_uah_ha.base == pytest.approx(6000 * result.yield_t_ha.base - result.costs_uah_ha)
+    assert not result.complete and not result.applied_to_rank
+
+
 def test_without_costs_revenue_remains_informational():
     crop, request, snapshot, rules = inputs()
     request.economics.costs_per_ha.clear()

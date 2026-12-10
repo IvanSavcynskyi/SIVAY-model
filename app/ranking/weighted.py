@@ -30,8 +30,9 @@ def calculate_weighted(base, assessments, policy):
             magnitude = (1 if rule.full_risk_at is None else
                          min(1, max(0, (value - rule.threshold) / (rule.full_risk_at - rule.threshold))))
             severity = Interval(lo=magnitude, mid=magnitude, hi=magnitude)
-        penalty = Interval(**{key: getattr(severity, key) * rule.weight for key in ("lo", "mid", "hi")})
-        contributions.append(WeightedContribution(rule_id=rule.id, group=rule_group(rule), weight=rule.weight,
+        weight = rule.weight * assessment.facts.get("weight_multiplier", 1)
+        penalty = Interval(**{key: getattr(severity, key) * weight for key in ("lo", "mid", "hi")})
+        contributions.append(WeightedContribution(rule_id=rule.id, group=rule_group(rule), weight=weight,
             outcome=assessment.outcome, severity=severity, penalty=penalty, source=rule.source))
     groups = []
     for group in sorted({entry.group for entry in contributions}):

@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import date
 
 import pytest
 from hypothesis import given, strategies as st
@@ -126,3 +127,36 @@ def test_vegetation_adjustments_are_skipped_for_bare_cover_and_unknown_without_n
     assert unknown.ranking_score.lo == pytest.approx(.81)
     assert unknown.ranking_score.hi == .9
     assert not unknown.personalization.weighted.complete
+
+
+def test_historical_evidence_weakens_with_time_and_remains_neutral_without_data():
+    from app.features.personalization import build_index_signals
+    from test_personalization import series
+
+    _, snap, bundle = synthetic_candidates(1)
+    water = rule("balance", metric="weather.balance_30d", historical_horizon_days=120)
+    vegetation = rule("vegetation", metric="NDVI.delta", threshold=-.1, full_risk_at=-.3,
+                      weight=.05, historical_horizon_days=90, requires_vegetation=True)
+    snap.field_signals.policy = policy(rules=[r.model_dump(mode="json") for r in (water, vegetation)])
+    snap.field_signals.metrics = {"weather.balance_30d": 0}
+    snap.field_signals.metric_dates = {"weather.balance_30d": date(2026, 8, 31)}
+    build_index_signals([(series("NDVI", .8, "2026-07-22"), "image:older"),
+                         (series("NDVI", .4, "2026-08-01"), "image:latest")],
+                        request().as_of_date, snap.field_signals.policy, snap.field_signals)
+    snap.field_signals.weather["sowing_dates"] = {"crop0": "2026-10-15"}
+
+    first = recommend_personalized(request(), snap, bundle).results[0]
+    balance, ndvi = first.personalization.assessments
+    assert balance.facts["historical"] and balance.facts["weight_multiplier"] == pytest.approx(.25 * 75 / 106)
+    assert ndvi.facts["historical"] and ndvi.facts["observed_at"] == "2026-08-01"
+    assert .9 * .95 < first.ranking_score.mid < .9
+
+    snap.field_signals.weather["sowing_dates"]["crop0"] = "2026-11-10"
+    later = recommend_personalized(request(), snap, bundle).results[0]
+    assert first.ranking_score.mid < later.ranking_score.mid < .9
+    assert later.personalization.assessments[1].outcome == "not_applicable"
+
+    snap.field_signals.metrics.clear()
+    missing = recommend_personalized(request(), snap, bundle).results[0]
+    assert missing.ranking_score.mid == .9
+    assert all(item.outcome == "not_applicable" for item in missing.personalization.assessments)

@@ -2,6 +2,7 @@
 import json
 from datetime import datetime
 
+from app.adapters.public_indices import MAX_SENTINEL_AGE_DAYS
 from app.canonical import digest
 from app.domain import (FieldImageInput, FieldPersonalizationInput, FieldSignals,
                         FieldWeatherInput, PersonalizationPolicy, SatelliteSeries,
@@ -24,19 +25,30 @@ def validate_personalization(value, rules):
         raise ValueError("UNKNOWN_POLICY_CROP: " + ", ".join(sorted(unknown)))
 
 
-def prepare_signals(request, geometry, imported, settings, errors):
+def _personalization_inputs(request, imported):
     saved = (FieldPersonalizationInput.model_validate(imported["personalization"]["data"])
              if imported.get("personalization") else None)
-    direct = request.personalization
+    return request.personalization, saved
 
+
+def _choose_personalization(name, direct, saved):
+    for value in (direct, saved):
+        if value is not None and name in value.model_fields_set:
+            return getattr(value, name)
+    return None
+
+
+def resolve_policy(request, imported, settings):
+    return _choose_personalization("policy", *_personalization_inputs(request, imported)) or (
+        PersonalizationPolicy.model_validate_json(settings.personalization_policy_path.read_text()))
+
+
+def prepare_signals(request, geometry, imported, settings, errors, *, policy=None):
+    direct, saved = _personalization_inputs(request, imported)
     def choose(name):
-        for value in (direct, saved):
-            if value is not None and name in value.model_fields_set:
-                return getattr(value, name)
-        return None
+        return _choose_personalization(name, direct, saved)
 
-    policy = choose("policy") or PersonalizationPolicy.model_validate_json(
-        settings.personalization_policy_path.read_text())
+    policy = policy or resolve_policy(request, imported, settings)
     signals = FieldSignals(policy=policy)
     signals_context = choose("sowing_dates") or {}
     signals.weather["sowing_dates"] = {k: v.isoformat() for k, v in signals_context.items()}
@@ -50,14 +62,23 @@ def prepare_signals(request, geometry, imported, settings, errors):
                 code = data.get("error") or data["forecast_error"]
                 message = {
                     "SENTINEL_NO_VALID_PIXELS": "Sentinel-2 scenes contain no usable index pixels for this field.",
+                    "SENTINEL_LOW_COVERAGE": "Sentinel-2 scenes do not meet the field coverage threshold.",
                     "SENTINEL_NO_SCENES": "No Sentinel-2 scenes cover the field in the search period.",
+                    "SENTINEL_FALLBACK_UNAVAILABLE": "Could not complete the seasonal Sentinel-2 search.",
                 }.get(code, "Public source is partially or fully unavailable.")
                 errors.append(SourceError(source=kind, code=code, message=message))
                 signals.issues.append(code)
             if kind == "indices":
                 for row in data.get("indices", []):
-                    automatic_series.append((SatelliteSeries.model_validate(row), "auto-indices:"+digest(doc)))
-                signals.images += data.get("images", [])
+                    series = SatelliteSeries.model_validate(row)
+                    recent = [obs for obs in series.observations
+                              if (request.as_of_date - obs.date).days <= MAX_SENTINEL_AGE_DAYS]
+                    if recent:
+                        automatic_series.append((series.model_copy(update={"observations": recent}),
+                                                 "auto-indices:"+digest(doc)))
+                signals.images += [image for image in data.get("images", [])
+                    if (request.as_of_date - datetime.fromisoformat(image["acquired_at"]).date()).days
+                    <= MAX_SENTINEL_AGE_DAYS]
     for index in ("NDVI", "NDMI"):
         doc = imported.get(f"satellite:{index}")
         if doc:

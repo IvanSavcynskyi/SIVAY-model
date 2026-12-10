@@ -205,7 +205,7 @@ def _apply_archive(crop, request, snapshot, result, region):
         assumptions.append("базис поставки невідомий")
     assumptions.append("ПДВ не уточнено")
     result.benchmark_notes.append(
-        f"Ціна AgroTender за {date} ({quote.commodity}, {quote.region}) застаріла. "
+        f"Довідкова ціна AgroTender за {date} ({quote.commodity}, {quote.region}). "
         f"Виручка й маржа, коли доступні, є довідковими. Припущення: {', '.join(assumptions)}."
     )
     cost, benchmark = _crop_cost(crop.id, request, snapshot)

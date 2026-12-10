@@ -13,6 +13,7 @@ CROPS = {
     "кукурудза 3 клас": ("maize_grain",),
     "пшениця 2 клас": ("wheat_winter", "wheat_spring"),
     "пшениця 3 клас": ("wheat_winter", "wheat_spring"),
+    "ячмінь": ("barley_spring", "barley_winter"),
 }
 REGIONS = {
     "вінницька": "UA-05", "волинська": "UA-07", "дніпропетровська": "UA-12",

@@ -108,6 +108,57 @@ def test_sentinel_cog_native_swir_grid_radiometric_offsets_and_quality(tmp_path)
         PublicIndices(httpx.MockTransport(respond), opener=opener, clock=lambda: NOW).collect(field_geometry())
 
 
+def test_sentinel_uses_first_qualified_scene_within_one_season(monkeypatch):
+    import app.adapters.public_indices as sentinel
+    from app.domain import FieldSignals, SatelliteSeries
+    from app.features.personalization import build_index_signals
+    from test_personalization import policy, series
+
+    geom = field_geometry()
+    searched, read = [], []
+    scenes = [
+        {"id": str(age), "geometry": geom.geojson,
+         "properties": {"datetime": (NOW - timedelta(days=age)).isoformat()}}
+        for age in (5, 40, 90, 91)
+    ]
+    coverage = {5: .71, 40: .83, 90: .95, 91: 1}
+
+    def respond(req):
+        interval = json.loads(req.content)["datetime"]
+        searched.append(interval)
+        return httpx.Response(200, json={"features": scenes[:1] if len(searched) == 1 else scenes[1:]})
+
+    def read_scene(_self, item, _geometry, acquired):
+        age = int(item["id"])
+        read.append(age)
+        return age, acquired.date().isoformat()
+
+    def make_indices(image, _geometry):
+        age, day = image
+        return [series(name, day=day, valid_pixel_fraction=coverage[age])
+                for name in ("NDVI", "NDMI")], {}
+
+    monkeypatch.setattr(PublicIndices, "_window_image", read_scene)
+    monkeypatch.setattr(sentinel, "image_indices", make_indices)
+    collector = PublicIndices(httpx.MockTransport(respond), clock=lambda: NOW)
+    data = collector.collect(geom, min_valid_fraction=.82)
+    assert read == [5, 40]
+    assert data["images"][0]["stac_item_id"] == "40" and data["images"][0]["seasonal_fallback"]
+    assert searched[1].startswith("2026-06-03T00:00:00+00:00/")
+    signals = FieldSignals()
+    build_index_signals([(SatelliteSeries.model_validate(row), "auto") for row in data["indices"]],
+                        DAY, policy(min_valid_fraction=.82), signals)
+    assert signals.indices["NDVI"]["age_days"] == 40
+    assert len(signals.indices["NDVI"]["observations"]) == 1
+    assert not signals.indices["NDVI"]["usable_for_ranking"] and not signals.metrics
+
+    searched.clear()
+    read.clear()
+    data = collector.collect(geom, min_valid_fraction=.96)
+    assert read == [5, 40, 90]
+    assert not any(image.get("seasonal_fallback") for image in data["images"])
+
+
 def test_automatic_refresh_persists_caches_and_never_fetches_historical_requests(tmp_path, monkeypatch):
     import app.automatic as automatic
     class FrozenClock(datetime):
@@ -122,7 +173,8 @@ def test_automatic_refresh_persists_caches_and_never_fetches_historical_requests
             calls.append("weather")
             return {"weather": weather_input().model_dump(mode="json")}
     class Indices:
-        def collect(self, geometry):
+        def collect(self, geometry, *, min_valid_fraction):
+            assert min_valid_fraction == .8
             calls.append("indices")
             raise ValueError("unavailable")
     monkeypatch.setattr(automatic, "PublicWeather", Weather)
@@ -194,7 +246,7 @@ def test_http_coordinate_request_fetches_weights_caches_and_replays(tmp_path, mo
             calls.append("weather")
             return {"weather": weather_input().model_dump(mode="json")}
     class Indices:
-        def collect(self, geometry):
+        def collect(self, geometry, *, min_valid_fraction):
             calls.append("indices")
             return {"indices": [series("NDVI", .6).model_dump(mode="json"),
                 series("NDMI", -.2 if FrozenClock.current == NOW else .2).model_dump(mode="json")], "images": []}
