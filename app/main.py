@@ -27,7 +27,7 @@ def create_app(settings: Settings | None = None,
         try:
             yield
         finally:
-            application.state.service.storage.close()
+            application.state.service.close()
 
     application = FastAPI(title="SIVAY", version="0.1.0", lifespan=lifespan,
                           dependencies=[Depends(require_api_key)],

@@ -174,3 +174,10 @@ sudo systemctl enable --now sivay-backup.timer
 Для оновлення збережіть `.env`, `data/` і Docker volume, перенесіть нову версію,
 виконайте `docker compose build api`, потім `docker compose up -d --no-build`.
 Після зміни схеми БД спочатку потрібна окрема перевірка сумісності/міграція.
+
+Для цін із бази платформи задайте `SIVAY_AGROTENDER_DATABASE_URL` у `.env`
+для API та worker. Роль PostgreSQL потребує `CONNECT` до цієї бази,
+`USAGE` на схему `public` і `SELECT` на `public.crop_agrotender`.
+Імпорт читає тільки записи, доступні на дату аналізу за `inserted_at`
+та `trade_date`. У цьому режимі всі ціни продажу для розрахунку
+беруться з таблиці, а датовані котирування зберігаються у snapshot.

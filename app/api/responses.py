@@ -149,7 +149,12 @@ def _warnings(result: RecommendationResult) -> list[str]:
         warnings.append("Для частини культур дані GAEZ мають обмежене покриття або взяті з резервного шару.")
 
     economics = [crop.economics for crop in result.results if crop.economics]
-    if any(value.price and value.price.source == "agrotender_archive" for value in economics):
+    if any(error.source == "agrotender" and error.code == "PRICE_TABLE_UNAVAILABLE"
+           for error in result.provenance.source_errors):
+        warnings.append("Таблиця котирувань AgroTender тимчасово недоступна.")
+    elif any(value.price and value.price.source == "agrotender_table" for value in economics):
+        warnings.append("Економічні оцінки використовують датовані котирування AgroTender. Перевірте умови закупівлі.")
+    elif any(value.price and value.price.source == "agrotender_archive" for value in economics):
         warnings.append("Частина економічних оцінок спирається на архівні ціни AgroTender. Перевірте ціни й одиниці.")
     elif any("ECON_PRICE_STALE" in value.issues for value in economics):
         warnings.append("Частина цін застаріла. Уточніть ціни для економічної оцінки.")

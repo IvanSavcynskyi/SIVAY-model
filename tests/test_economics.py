@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from shapely.geometry import Point
 
-from app.adapters.agrotender import load_agrotender_prices
+from app.adapters.agrotender import _table_quote, load_agrotender_prices
 from app.adapters.economics_benchmarks import prepare_economic_benchmarks
 from app.adapters.prices import filter_exchange_rates, filter_prices, load_prices_csv
 from app.domain import (
@@ -123,6 +123,30 @@ def test_barley_uses_dated_regional_agrotender_price_for_margin():
     assert result.price.base == 6000
     assert result.margin_uah_ha.base == pytest.approx(6000 * result.yield_t_ha.base - result.costs_uah_ha)
     assert not result.complete and not result.applied_to_rank
+
+
+def test_agrotender_table_mode_respects_cutoff_and_ignores_other_price_inputs():
+    _, req, snap, rules = inputs()
+    crop = rules.catalog[0]
+    req.economics.contract_prices = [ContractPrice(crop=crop.id, price=8000)]
+    snap.agrotender_table = True
+    snap.agrotender_scenarios = True
+    quote = _table_quote({
+        "id": 5, "commodity_key": "пшениця 4 клас", "commodity": "Пшениця 4 клас",
+        "region_key": "полтавська область", "price_producer": 6800,
+        "trade_date": date(2026, 8, 29), "inserted_at": datetime(2026, 9, 1, tzinfo=timezone.utc),
+        "basis": "Елеватор", "transport": "Авто",
+    })
+    snap.agrotender_prices = [quote]
+    result = compute_economics(crop, req, snap, rules)
+    assert result.price.source == "agrotender_table" and result.price.base == 6800
+    assert result.historical_prices[0].basis == "Елеватор"
+    assert result.margin_uah_ha.base == pytest.approx(7400)
+    assert not result.complete
+
+    snap.agrotender_prices = [quote.model_copy(update={"available_at": datetime(2026, 9, 2, tzinfo=timezone.utc)})]
+    missing = compute_economics(crop, req, snap, rules)
+    assert missing.price is None and missing.margin_uah_ha is None
 
 
 def test_without_costs_revenue_remains_informational():

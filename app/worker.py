@@ -23,7 +23,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        service.storage.close()
+        service.close()
 
 
 if __name__ == "__main__":

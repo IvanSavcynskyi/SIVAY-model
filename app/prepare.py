@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 from shapely.geometry import shape
 from shapely import transform
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.adapters.agrotender import AgrotenderTable
 from app.adapters.gaez_store import GaezStore
 from app.canonical import digest
 from app.config import Settings
@@ -18,6 +21,7 @@ from app.domain import (
 from app.features.history import normalize_history
 from app.geo import GeometryError, ValidatedGeometry, validate_geometry
 
+logger = logging.getLogger(__name__)
 
 def validate_field(request: RecommendationRequest) -> ValidatedGeometry:
     geom = validate_geometry(request.field.geometry, request.field.crs)
@@ -54,6 +58,12 @@ class Preparer:
         self.settings, self.rules = settings, rules
         self.storage = storage
         self.gaez = GaezStore(settings.gaez_root, settings.gaez_manifest)
+        source_url = settings.agrotender_database_url
+        self.agrotender_table = AgrotenderTable(source_url.get_secret_value()) if source_url and not settings.demo else None
+
+    def close(self):
+        if self.agrotender_table is not None:
+            self.agrotender_table.close()
 
     def request_hash(self, request: RecommendationRequest, imported=None) -> str:
         from app.automatic import refresh_interval
@@ -67,7 +77,7 @@ class Preparer:
             imported = self._sources(request)
         return digest({"request": request.model_dump(mode="json", by_alias=True, exclude_unset=True),
                        "rules": self.rules.version, "sources": sources, "imported": imported,
-                       "demo": self.settings.demo, "prepare_version": "field-signals-2.5.0",
+                       "demo": self.settings.demo, "prepare_version": "field-signals-2.6.0",
                        "automatic": self.settings.automatic_sources_enabled,
                        "refresh_bucket": (int(datetime.now(timezone.utc).timestamp()) // refresh_interval(self.settings, imported)
                            if self.settings.automatic_sources_enabled and not self.settings.demo
@@ -82,10 +92,20 @@ class Preparer:
                 ("economics_benchmarks", self.settings.economics_benchmarks_path),
                 ("economics_oblasts", self.settings.economics_oblasts_path),
             ):
+                if source == "agrotender" and self.agrotender_table is not None:
+                    continue
                 try:
                     sources[source] = path.read_text(encoding="utf-8")
                 except (OSError, UnicodeError) as exc:
                     sources[source + "_error"] = str(exc)
+            if self.agrotender_table is not None:
+                try:
+                    sources["agrotender_table"] = [quote.model_dump(mode="json")
+                                                   for quote in self.agrotender_table.quotes(request.as_of_date)]
+                except (SQLAlchemyError, ValueError) as exc:
+                    logger.warning("AgroTender table read failed (%s)", type(exc).__name__)
+                    sources["agrotender_table"] = []
+                    sources["agrotender_error"] = "AgroTender price table unavailable."
         if self.storage is None:
             return sources
         cutoff = as_of_cutoff(request.as_of_date)
@@ -95,13 +115,14 @@ class Preparer:
         for kind in ("auto:weather", "auto:indices"):
             sources[kind] = self.storage.get_source(kind, request.field.field_id, cutoff)
         sources["images"] = self.storage.get_sources("image:", request.field.field_id, cutoff)
-        sources["prices"] = self.storage.get_source("prices", "*", cutoff)
+        if self.agrotender_table is None:
+            sources["prices"] = self.storage.get_source("prices", "*", cutoff)
         return sources
 
-    def prepare(self, request: RecommendationRequest) -> FieldFeatureSnapshot:
+    def prepare(self, request: RecommendationRequest, *, imported=None) -> FieldFeatureSnapshot:
         self.gaez = GaezStore(self.settings.gaez_root, self.settings.gaez_manifest)
         geom = validate_field(request)
-        imported = self._sources(request)
+        imported = imported if imported is not None else self._sources(request)
         errors: list[SourceError] = []
         assumptions = []
         if "management" not in request.model_fields_set:
@@ -149,14 +170,19 @@ class Preparer:
         prices = [MarketPrice.model_validate(row) for row in imported["prices"]["data"]] if imported.get("prices") else []
         agrotender_prices = []
         agrotender_error = imported.get("agrotender_error")
-        if "agrotender" in imported:
+        table_prices = "agrotender_table" in imported
+        if table_prices:
+            from app.domain import AgrotenderQuote
+            agrotender_prices = [AgrotenderQuote.model_validate(row) for row in imported["agrotender_table"]]
+        elif "agrotender" in imported:
             from app.adapters.agrotender import load_agrotender_prices
             try:
                 agrotender_prices = load_agrotender_prices(imported["agrotender"], request.as_of_date)
             except ValueError as exc:
                 agrotender_error = str(exc)
         if agrotender_error:
-            errors.append(SourceError(source="agrotender", code="IMPORT_ERROR", message=agrotender_error))
+            errors.append(SourceError(source="agrotender",
+                code="PRICE_TABLE_UNAVAILABLE" if table_prices else "IMPORT_ERROR", message=agrotender_error))
         economics_benchmarks = None
         if region == "UA" or (region and region.startswith("UA-")):
             for source in ("economics_benchmarks", "economics_oblasts"):
@@ -177,7 +203,7 @@ class Preparer:
         if self.settings.prices_path or self.settings.exchange_rates_path:
             from app.adapters.prices import load_exchange_rates_csv, load_prices_csv
             for source, filename, loader, dest in [
-                ("prices", self.settings.prices_path, load_prices_csv, prices),
+                ("prices", None if table_prices else self.settings.prices_path, load_prices_csv, prices),
                 ("exchange_rates", self.settings.exchange_rates_path, load_exchange_rates_csv, rates),
             ]:
                 if filename:
@@ -229,6 +255,7 @@ class Preparer:
             gaez=gaez, history=history, weather=weather, satellite=satellite,
             field_signals=signals, prices=prices, agrotender_prices=agrotender_prices,
             agrotender_scenarios=True if agrotender_prices else None,
+            agrotender_table=True if table_prices else None,
             economics_benchmarks=economics_benchmarks,
             exchange_rates=rates, costs_per_ha=costs, source_errors=errors, assumptions=assumptions,
             request_hash=self.request_hash(request, imported),

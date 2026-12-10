@@ -691,6 +691,7 @@ class FieldFeatureSnapshot(Model):
     prices: list[MarketPrice] = Field(default_factory=list)
     agrotender_prices: list[AgrotenderQuote] = Field(default_factory=list, exclude_if=lambda rows: not rows)
     agrotender_scenarios: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    agrotender_table: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     economics_benchmarks: EconomicsBenchmarks | None = Field(default=None, exclude_if=lambda value: value is None)
     exchange_rates: list[ExchangeRate] = Field(default_factory=list)
     costs_per_ha: dict[str, CropCost] = Field(default_factory=dict)

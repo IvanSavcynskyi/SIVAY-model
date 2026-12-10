@@ -19,12 +19,21 @@ class RecommendationService:
         self.storage.initialize()
         self.preparer = Preparer(settings, self.rules, self.storage)
 
+    def close(self) -> None:
+        self.preparer.close()
+        self.storage.close()
+
+    def _snapshot(self, request):
+        imported = self.preparer._sources(request)
+        snapshot = self.storage.find_snapshot(self.preparer.request_hash(request, imported))
+        if snapshot is None:
+            snapshot = self.preparer.prepare(request, imported=imported)
+            self.storage.put_snapshot(snapshot)
+        return snapshot
+
     def recommend(self, request: RecommendationRequest) -> RecommendationResult:
         from app.explain import enrich_result
-        snapshot = self.storage.find_snapshot(self.preparer.request_hash(request))
-        if snapshot is None:
-            snapshot = self.preparer.prepare(request)
-            self.storage.put_snapshot(snapshot)
+        snapshot = self._snapshot(request)
         result = enrich_result(self._rank(request, snapshot))
         self.storage.put_recommendation(request, result)
         return result
@@ -58,10 +67,7 @@ class RecommendationService:
             return False
         job_id, token, request = claimed
         try:
-            snapshot = self.storage.find_snapshot(self.preparer.request_hash(request))
-            if snapshot is None:
-                snapshot = self.preparer.prepare(request)
-                self.storage.put_snapshot(snapshot)
+            snapshot = self._snapshot(request)
             self.storage.finish_job(job_id, token, snapshot_id=snapshot.snapshot_id,
                                     partial=bool(snapshot.source_errors))
         except Exception as exc:

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     regions_path: Path | None = Path("data/regions.geojson")
     prices_path: Path | None = None
     agrotender_prices_path: Path = Path("examples/agrotender-prices.csv")
+    agrotender_database_url: SecretStr | None = None
     economics_benchmarks_path: Path = Path("rules/economics/benchmarks.json")
     economics_oblasts_path: Path = Path("rules/economics/ukraine-oblasts.geojson")
     exchange_rates_path: Path | None = None

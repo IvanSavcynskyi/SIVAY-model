@@ -191,11 +191,11 @@ def _apply_archive(crop, request, snapshot, result, region):
     result.price = NormalizedPrice(
         base=amount, low=amount, high=amount, basis=quote.basis or "unknown", vat="unknown",
         price_date=date, age_days=(request.as_of_date - date).days, price_id=quote.quote_id,
-        source="agrotender_archive",
+        source="agrotender_table" if snapshot.agrotender_table else "agrotender_archive",
     )
     if "ECON_PRICE_MISSING" in result.issues:
         result.issues.remove("ECON_PRICE_MISSING")
-    result.issues.append("ECON_AGROTENDER_ARCHIVE")
+    result.issues.append("ECON_AGROTENDER_TABLE" if snapshot.agrotender_table else "ECON_AGROTENDER_ARCHIVE")
     assumptions = []
     if quote.currency is None:
         assumptions.append("валюту умовно прийнято за грн")
@@ -251,6 +251,9 @@ def _compute_economics(
                                       f"{result.yield_t_ha.low}/{result.yield_t_ha.base}/{result.yield_t_ha.high}")
     if cost is None:
         result.issues.append("ECON_COST_MISSING")
+    if snapshot.agrotender_table:
+        result.issues.append("ECON_PRICE_MISSING")
+        return result
     params = rules.parameters
     reviewed = params.status == "approved" or (rules.demo and params.status == "demo")
     contracts = [row for row in econ.contract_prices if row.crop == crop.id and (
@@ -349,7 +352,7 @@ def _apply_price_totals(result, cost, benchmark_cost, consumed_logistics):
     variable = drying + logistics
     costs = {name: cost.value + variable * getattr(yields, name) for name in revenue}
     margins = {name: revenue[name] - costs[name] for name in revenue}
-    if price.source == "agrotender_archive":
+    if price.source in {"agrotender_archive", "agrotender_table"}:
         margins["low"], margins["high"] = min(margins.values()), max(margins.values())
     elif not margins["low"] <= margins["base"] <= margins["high"]:
         result.issues.append("ECON_SCENARIO_ORDER_INVALID")
