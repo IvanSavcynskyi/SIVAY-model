@@ -117,8 +117,10 @@ def recommendation_analysis(recommendation_id: str, request: Request):
         "source_errors": [{"source": error.source, "code": error.code}
                           for error in result.provenance.source_errors],
         "crops": [{"crop_id": crop.crop_variant, "gaez": crop.gaez,
+                   "sowing": crop.personalization.evidence.get("sowing") if crop.personalization else None,
                    "weighted": crop.personalization.weighted if crop.personalization else None,
-                   "assessments": crop.personalization.assessments if crop.personalization else []}
+                   "assessments": crop.personalization.assessments if crop.personalization else [],
+                   "economics": crop.economics}
                   for crop in result.results],
     }
 

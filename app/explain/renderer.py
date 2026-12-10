@@ -15,7 +15,8 @@ EFFECTS_UK = {
     "incompatible": "несумісний",
 }
 SOURCE_UK = {"weather": "погода", "history": "історія культур", "satellite": "супутникові індекси",
-             "gaez": "GAEZ", "prices": "ціни", "costs": "витрати"}
+             "gaez": "GAEZ", "prices": "ціни", "costs": "витрати", "local_weather": "погода",
+             "field_indices": "супутникові індекси", "imagery": "знімки"}
 
 
 def _interval(value):
@@ -106,8 +107,12 @@ def enrich_result(result: RecommendationResult) -> RecommendationResult:
             limitation(f"GAEZ використовує спільний код {gaez.crop_code} для культури; озимий і ярий варіанти окремо не оцінені.", grid_event)
         limitation("Агрооцінка є індексом придатності, а не ймовірністю успішного врожаю.")
 
-        missing = sorted(name for name, quality in enriched.data_quality.by_source.items() if quality == "missing")
+        sources = enriched.data_quality.by_source
+        missing = {name for name, quality in sources.items() if quality == "missing"}
+        if crop.personalization:
+            missing -= {"weather", "satellite"}
         if missing:
+            missing = sorted(missing)
             identifier = event("MISSING_SOURCES", crop.crop_variant, {"sources": missing})
             limitation("Відсутні дані: " + ", ".join(SOURCE_UK.get(name, name) for name in missing) + ".", identifier)
         if crop.economics:

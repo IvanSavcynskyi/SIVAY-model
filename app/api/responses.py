@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.domain import Model, RecommendationResult
+from app.domain import Model, RankedCrop, RecommendationResult
 
 
 class CropEconomicsResponse(Model):
@@ -29,6 +29,7 @@ class RecommendationResponse(Model):
     recommendation_id: str
     snapshot_id: str
     status: Literal["ok", "limited", "needs_input", "abstain", "error"]
+    verdict: str
     as_of_date: date
     demo: bool
     results: list[CropResponse] = Field(max_length=5)
@@ -53,119 +54,137 @@ def _economics(value, field_area_ha):
     )
 
 
-def _texts(crop, events, input_reasons):
-    if crop.personalization:
-        reasons = [f"Базова придатність за GAEZ: {crop.gaez.suitability_index.mid:.1f} зі 100."]
-        if crop.personalization.weighted:
-            weighted = crop.personalization.weighted
-            reasons.append(f"Після погодних та індексних поправок: {weighted.final_score.mid*100:.1f} зі 100; множник до базового бала {weighted.multiplier.mid:.3f}.")
-        reasons += [item.explanation_uk for item in crop.personalization.assessments
-                    if item.outcome == "risk" or (
-                        item.outcome == "pass" and item.rule_id.startswith("rotation."))]
-    else:
-        reasons = [f"Придатність за GAEZ: {crop.gaez.suitability_index.mid:.1f} зі 100."]
+def _score_explanation(crop: RankedCrop) -> str:
+    base = f"Придатність GAEZ — {crop.gaez.suitability_index.mid:.1f} зі 100."
+    personal = crop.personalization
+    if not personal:
+        reasons = [base]
         if crop.rotation.rules_fired:
             reasons.append("Враховано сівозміну.")
         if crop.weather.signal not in {"unknown", "disabled", "not_applicable"}:
             reasons.append("Враховано погодні умови посіву.")
-    limitations = []
-    for item in crop.limitations:
-        if item.text in input_reasons:
-            continue
-        event = events[item.trace_event_id]
-        if event.code == "ECONOMICS" and crop.economics and not crop.economics.complete:
-            continue
-        if event.code == "STABILITY" and crop.stability.label == "unavailable":
-            continue
-        text = item.text
-        if event.code == "MISSING_SOURCES":
-            names = {"gaez": "GAEZ", "history": "історія культур", "weather": "погода",
-                     "local_weather": "погода", "satellite": "супутникові індекси",
-                     "field_indices": "супутникові індекси", "imagery": "знімки",
-                     "prices": "ціни", "costs": "витрати"}
-            missing = list(dict.fromkeys(names.get(name, name)
-                                        for name in event.params.get("sources", [])))
-            text = "Відсутні дані: " + ", ".join(missing) + "."
-        elif text.startswith("Оцінка GAEZ має крок"):
-            text = "Дані GAEZ не описують неоднорідність усередині поля."
-        elif text.startswith("GAEZ використовує спільний код"):
-            text = "Озимий і ярий варіанти цієї культури в GAEZ окремо не оцінені."
-        elif text.startswith("Обмеження персональних даних:"):
-            text = "Частина персональних даних непридатна для оцінки."
-        limitations.append(text)
-    return list(dict.fromkeys(reasons)), list(dict.fromkeys(limitations))
+        return " ".join(reasons)
+
+    reasons = [base]
+    sowing = personal.evidence.get("sowing")
+    if sowing and sowing["year_matches"] and sowing["source"] != "provided":
+        day = date.fromisoformat(sowing["date"]).strftime("%d.%m.%Y")
+        reasons.append(f"Розрахункова дата посіву — {day}.")
+    conditions = [item for item in personal.assessments if not item.rule_id.startswith("rotation.")]
+    weighted = personal.weighted
+    if conditions and all(item.outcome == "not_applicable" for item in conditions):
+        reasons.append("Поточні погодні й супутникові поправки поза горизонтом оцінки."
+                       if all(item.facts.get("outside_horizon") for item in conditions)
+                       else "До цього бала поточні поправки не застосовані.")
+    elif weighted and weighted.multiplier.mid < 1:
+        score = f"Після поправок — {weighted.final_score.mid * 100:.1f} зі 100."
+        reasons.append(score if weighted.complete else
+                       score + " Бал враховує невизначеність умов посіву.")
+    elif any(item.outcome == "pass" and item.facts.get("weight", 0) > 0 for item in conditions):
+        reasons.append("За перевіреними умовами близького посіву бал збережено.")
+    risks = [item.explanation_uk for item in personal.assessments
+             if item.outcome == "risk" and item.rule_id.startswith("rotation.")]
+    return " ".join([*reasons, *risks[:1]])
+
+
+def _warnings(result: RecommendationResult) -> list[str]:
+    warnings = ["Демонстраційні дані."] if result.provenance.demo else []
+    if result.status == "error":
+        return [*warnings, "Не вдалося сформувати рекомендацію."]
+
+    excluded_reasons = {item.reason for item in [*result.not_evaluated, *result.below_threshold]}
+    if "SOWING_WINDOW_CLOSED" in excluded_reasons:
+        seasons = {event.params.get("season") for event in result.trace if event.code == "SOWING_WINDOW_CLOSED"}
+        if result.results:
+            warnings.append("Посівне вікно для озимих завершилося." if seasons == {"winter"} else
+                            "Для частини запитаних культур посівне вікно завершилося.")
+        else:
+            warnings.append("Посівне вікно для запитаних культур завершилося.")
+    if not result.results:
+        causes = {
+            "TARGET_SOWING_YEAR_PASSED": "Рік посіву для заданого сезону вже минув; уточніть сезон.",
+            "GAEZ_NO_COVERAGE": "Немає даних GAEZ для заданих умов.",
+            "NOT_IN_GAEZ_CATALOG": "Для частини культур немає відповідних даних у каталозі GAEZ.",
+            "GAEZ_ZERO_SUITABILITY": "Оцінені культури мають нульову придатність за GAEZ.",
+        }
+        warnings.extend(message for reason, message in causes.items() if reason in excluded_reasons)
+        if any(event.code == "REGION_NOT_SUPPORTED" for event in result.trace):
+            warnings.append("Розташування поля поза підтримуваним регіоном.")
+        if result.excluded:
+            warnings.extend(dict.fromkeys(item.text for item in result.excluded))
+        if result.mode == "NEEDS_INPUT":
+            warnings.extend(dict.fromkeys(item.why for item in result.requests_for_input))
+        return warnings or ["За заданих умов немає кандидатів."]
+
+    quality = result.data_quality.by_source
+    if quality.get("history") in {"low", "missing"} or any(
+        item.field.startswith("crop_history") for item in result.requests_for_input
+    ):
+        warnings.append("Історії культур недостатньо для повної перевірки сівозміни.")
+
+    assessments = [item for crop in result.results if crop.personalization
+                   for item in crop.personalization.assessments]
+    if any(item.field == "personalization.sowing_dates" for item in result.requests_for_input):
+        warnings.append("Перевірте, чи вказана дата посіву відповідає року врожаю та сезону.")
+    else:
+        missing = {item.facts.get("metric", "").split(".")[0] for item in assessments
+                   if item.outcome == "unknown" and item.facts.get("weight", 0) > 0}
+        sources = []
+        if missing & {"weather", "forecast"}:
+            sources.append("погоди")
+        if missing & {"NDVI", "NDMI"}:
+            sources.append("NDVI/NDMI")
+        if sources:
+            warnings.append(f"Для близького посіву бракує даних {' та '.join(sources)}.")
+
+    if any({"GAEZ_FALLBACK_ALL_LAND", "GAEZ_PARTIAL_COVERAGE"} & set(crop.data_quality.issues)
+           for crop in result.results):
+        warnings.append("Для частини культур дані GAEZ мають обмежене покриття або взяті з резервного шару.")
+
+    economics = [crop.economics for crop in result.results if crop.economics]
+    if any(value.price and value.price.source == "agrotender_archive" for value in economics):
+        warnings.append("Частина економічних оцінок спирається на архівні ціни AgroTender. Перевірте ціни й одиниці.")
+    elif any("ECON_PRICE_STALE" in value.issues for value in economics):
+        warnings.append("Частина цін застаріла. Уточніть ціни для економічної оцінки.")
+    elif any(not value.complete and (value.price or value.yield_t_ha or value.costs_uah_ha is not None)
+             for value in economics):
+        warnings.append("Економіка попередня через неповні дані або довідкові оцінки.")
+    return warnings
+
+
+def _verdict(result: RecommendationResult, status: str) -> str:
+    if status == "error":
+        return "Розрахунок завершився помилкою."
+    if not result.results:
+        return ("Для рекомендації потрібне уточнення даних." if status == "needs_input"
+                else "У заданому сезоні й за вибраних обмежень кандидатів немає.")
+    best = result.results[0]
+    if best.personalization:
+        tied = [crop for crop in result.results if crop.tier == best.tier]
+        if len(tied) > 1:
+            names = ", ".join(crop.name_uk for crop in tied)
+            return f"Однакова оцінка серед лідерів рейтингу — {names}."
+    if status == "limited":
+        return f"Перший кандидат для розгляду — {best.name_uk}."
+    return f"Найвища позиція в рейтингу — {best.name_uk}."
 
 
 def recommendation_response(result: RecommendationResult,
                             field_area_ha: float | None = None) -> RecommendationResponse:
     """Project POST, GET and replay identically without changing the stored result."""
-    events = {event.id: event for event in result.trace}
-    input_reasons = {item.why for item in result.requests_for_input}
-    texts = [_texts(crop, events, input_reasons) for crop in result.results]
-    limitations = [items[1] for items in texts]
-    warnings = [text for items in limitations for text in items]
-    warnings += [item.why for item in result.requests_for_input]
-    if any(crop.status == "conditional" for crop in result.results):
-        warnings.append("Рекомендації містять умовні кандидати; врахуйте обмеження перед посівом.")
-    if result.mode == "LIMITED":
-        warnings.insert(0, "Результат потребує агрономічної перевірки.")
-    if not result.results and result.status != "error":
-        warnings.append("Недостатньо даних або немає придатних культур для заданих умов.")
-        causes = {
-            "TARGET_SOWING_YEAR_PASSED": "Рік посіву для заданого сезону вже минув; уточніть сезон.",
-            "GAEZ_NO_COVERAGE": "Немає доступних даних GAEZ для оцінки культур у заданих умовах.",
-            "NOT_IN_GAEZ_CATALOG": "Для частини культур немає відповідних даних у каталозі GAEZ.",
-            "GAEZ_ZERO_SUITABILITY": "Оцінені культури мають нульову придатність за GAEZ.",
-        }
-        warnings += [causes[item.reason] for item in [*result.not_evaluated, *result.below_threshold]
-                     if item.reason in causes]
-        warnings += [item.text for item in result.excluded]
-        if any(event.code == "REGION_NOT_SUPPORTED" for event in result.trace):
-            warnings.append("Розташування поля не підтверджено в підтримуваному регіоні.")
-    if result.provenance.source_errors:
-        warnings.append("Частина джерел даних недоступна; результат враховує наявні дані.")
-    if result.provenance.demo:
-        warnings.insert(0, "Демонстраційний результат на синтетичних даних.")
-    for crop in result.results:
-        if crop.economics is None:
-            continue
-        warnings.extend(f"{crop.name_uk}. {note}" for note in crop.economics.benchmark_notes)
-        for quote in crop.economics.historical_prices:
-            measurement = (f"{quote.currency}/{quote.unit}" if quote.currency and quote.unit
-                           else "валюту й одиницю не підтверджено")
-            warnings.append(f"AgroTender, архів: {quote.commodity}, {quote.region}, "
-                            f"{quote.price_date} — {quote.amount:g} ({measurement}).")
-            freight = quote.road_freight
-            if freight:
-                warnings.append(f"Автодоставка від поля до орієнтира в області {quote.region}: "
-                                f"приблизно {freight.distance_km} км і "
-                                f"{freight.low_uah_t}–{freight.high_uah_t} грн/т.")
-                if quote.currency == "UAH" and quote.unit == "t" and (quote.basis or "").upper() in {"CPT", "DAP"}:
-                    warnings.append(f"{quote.commodity}, {quote.region}, {quote.price_date}. "
-                                    f"Історична ціна мінус орієнтовний фрахт: "
-                                    f"{quote.amount - freight.high_uah_t:g}–"
-                                    f"{quote.amount - freight.low_uah_t:g} грн/т.")
-            elif quote.transport == "Залізниця":
-                warnings.append(f"Залізнична доставка до {quote.region} потребує станцій "
-                                "відправлення й призначення для розрахунку.")
-    if any(crop.economics and not crop.economics.complete and (
-            crop.economics.price or crop.economics.yield_t_ha or crop.economics.costs_uah_ha is not None)
-           for crop in result.results):
-        warnings.append("Економічні дані неповні; суми враховують лише надані статті витрат.")
-
     status = result.status
     if status == "ok":
         status = {"LIMITED": "limited", "NEEDS_INPUT": "needs_input",
                   "ABSTAIN": "abstain"}.get(result.mode, "ok")
     return RecommendationResponse(
         recommendation_id=result.recommendation_id, snapshot_id=result.provenance.snapshot_id,
-        status=status, as_of_date=result.as_of_date, demo=result.provenance.demo,
+        status=status, verdict=_verdict(result, status), as_of_date=result.as_of_date,
+        demo=result.provenance.demo,
         results=[CropResponse(
             rank=crop.rank, crop_id=crop.crop_variant, name_uk=crop.name_uk,
             score=(crop.ranking_score or crop.agro_score).mid,
-            score_explanation=" ".join([
-                "Центральне значення оцінки у шкалі 0–1; не ймовірність урожаю.", *reasons]),
+            score_explanation=_score_explanation(crop),
             economics=_economics(crop.economics, field_area_ha),
-        ) for crop, (reasons, _) in zip(result.results, texts)],
-        warnings=list(dict.fromkeys(warnings)),
+        ) for crop in result.results],
+        warnings=_warnings(result),
     )

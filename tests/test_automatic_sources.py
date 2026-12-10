@@ -8,7 +8,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 from app.adapters.public_weather import PublicWeather
-from app.adapters.public_indices import PublicIndices
+from app.adapters.public_indices import NoUsableSentinelScenes, PublicIndices
 from app.automatic import refresh_automatic
 from app.config import Settings
 from app.domain import RecommendationRequest
@@ -98,6 +98,10 @@ def test_sentinel_cog_native_swir_grid_radiometric_offsets_and_quality(tmp_path)
     assert entries["NDMI"]["valid_pixel_fraction"] == pytest.approx(1)
     assert data["images"][0]["stac_item_id"] == "synthetic-scene"
     assert len(data["images"]) == 2
+    with rasterio.open(files["scl"], "r+") as quality:
+        quality.write(np.full((2, 2), 9, dtype="uint16"), 1)
+    with pytest.raises(NoUsableSentinelScenes, match="SENTINEL_NO_VALID_PIXELS"):
+        PublicIndices(httpx.MockTransport(respond), opener=opener, clock=lambda: NOW).collect(field_geometry())
     for feature in features:
         feature["assets"]["red"]["href"] = "https://example.com/untrusted.tif"
     with pytest.raises(ValueError, match="NO_USABLE"):

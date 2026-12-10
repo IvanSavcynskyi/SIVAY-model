@@ -640,7 +640,7 @@ class NormalizedPrice(Model):
     currency: Literal["UAH"] = "UAH"
     unit: Literal["t"] = "t"
     basis: str
-    vat: Literal["excluded", "included"] = "excluded"
+    vat: Literal["excluded", "included", "unknown"] = "excluded"
     price_date: date
     age_days: int = Field(ge=0)
     price_id: str | None = None
@@ -683,6 +683,7 @@ class FieldFeatureSnapshot(Model):
     field_signals: FieldSignals = Field(default_factory=FieldSignals)
     prices: list[MarketPrice] = Field(default_factory=list)
     agrotender_prices: list[AgrotenderQuote] = Field(default_factory=list, exclude_if=lambda rows: not rows)
+    agrotender_scenarios: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     economics_benchmarks: EconomicsBenchmarks | None = Field(default=None, exclude_if=lambda value: value is None)
     exchange_rates: list[ExchangeRate] = Field(default_factory=list)
     costs_per_ha: dict[str, CropCost] = Field(default_factory=dict)

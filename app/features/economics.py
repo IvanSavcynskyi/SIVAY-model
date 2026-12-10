@@ -152,7 +152,71 @@ def compute_economics(
             (quote for quote in scope if quote.price_date == latest),
             key=lambda quote: (quote.region, quote.quote_id),
         ))
+    if snapshot.agrotender_scenarios and result.price is None:
+        _apply_archive(crop, request, snapshot, result, region)
     return result
+
+
+def _crop_cost(crop_id, request, snapshot):
+    explicit = request.economics.costs_per_ha.get(crop_id) if request.economics else None
+    if explicit is None and (snapshot.economics_benchmarks or snapshot.agrotender_scenarios):
+        explicit = snapshot.costs_per_ha.get(crop_id)
+    benchmark = snapshot.economics_benchmarks.costs.get(crop_id) if snapshot.economics_benchmarks else None
+    return (explicit, None) if explicit is not None else (
+        CropCost(value=benchmark.value_uah_ha) if benchmark else None, benchmark)
+
+
+def _apply_archive(crop, request, snapshot, result, region):
+    rates = filter_exchange_rates(snapshot.exchange_rates, request.as_of_date)
+    comparable = []
+    for quote in result.historical_prices:
+        amount = quote.amount * (1000 if quote.unit == "kg" else 1)
+        if quote.currency not in {None, "UAH"}:
+            matching = [rate for rate in rates if rate.currency == quote.currency and rate.date == quote.price_date]
+            if not matching:
+                continue
+            latest = max(rate.available_at for rate in matching)
+            values = {rate.rate_to_UAH for rate in matching if rate.available_at == latest}
+            if len(values) != 1:
+                continue
+            amount *= values.pop()
+        comparable.append((amount, quote))
+    if not comparable:
+        return
+    candidates = [item for item in comparable if item[1].region == region] or comparable
+    date = max(quote.price_date for _, quote in candidates)
+    candidates = sorted((item for item in candidates if item[1].price_date == date),
+                        key=lambda item: (item[0], item[1].quote_id))
+    amount, quote = candidates[(len(candidates) - 1) // 2]
+    result.price = NormalizedPrice(
+        base=amount, low=amount, high=amount, basis=quote.basis or "unknown", vat="unknown",
+        price_date=date, age_days=(request.as_of_date - date).days, price_id=quote.quote_id,
+        source="agrotender_archive",
+    )
+    if "ECON_PRICE_MISSING" in result.issues:
+        result.issues.remove("ECON_PRICE_MISSING")
+    result.issues.append("ECON_AGROTENDER_ARCHIVE")
+    assumptions = []
+    if quote.currency is None:
+        assumptions.append("валюту умовно прийнято за грн")
+    if quote.unit is None:
+        assumptions.append("одиницю умовно прийнято за тонну")
+    if not quote.basis:
+        assumptions.append("базис поставки невідомий")
+    assumptions.append("ПДВ не уточнено")
+    result.benchmark_notes.append(
+        f"Ціна AgroTender за {date} ({quote.commodity}, {quote.region}) застаріла. "
+        f"Виручка й маржа, коли доступні, є довідковими. Припущення: {', '.join(assumptions)}."
+    )
+    cost, benchmark = _crop_cost(crop.id, request, snapshot)
+    if cost and quote.road_freight and (quote.basis or "").upper() != "EXW":
+        if not cost.logistics_per_t and "logistics" not in cost.includes:
+            freight = quote.road_freight
+            logistics = (freight.low_uah_t + freight.high_uah_t) / 2
+            cost = cost.model_copy(update={"logistics_per_t": logistics})
+            result.benchmark_notes.append(f"У витратах враховано орієнтовну автодоставку "
+                                          f"до {quote.region} за {logistics:g} грн/т.")
+    _apply_price_totals(result, cost, benchmark, consumed_logistics=False)
 
 
 def _compute_economics(
@@ -162,7 +226,7 @@ def _compute_economics(
     """Use only cutoff-safe observations and explicit/reviewed numeric assumptions."""
     result = EconomicsResult()
     benchmarks = snapshot.economics_benchmarks
-    if request.economics is None and benchmarks is None:
+    if request.economics is None and benchmarks is None and not snapshot.agrotender_scenarios:
         result.issues.append("ECON_INPUT_MISSING")
         return result
     if snapshot.as_of_date != request.as_of_date:
@@ -171,17 +235,13 @@ def _compute_economics(
     if request.economics is None:
         request = request.model_copy(update={"economics": EconomicsInput()})
     econ = request.economics
-    cost = econ.costs_per_ha.get(crop.id)
-    benchmark_cost = None
+    cost, benchmark_cost = _crop_cost(crop.id, request, snapshot)
     result.yield_t_ha = _yield(crop, request, snapshot)
     if benchmarks:
         if result.yield_t_ha is None and crop.id in benchmarks.yields:
             result.yield_t_ha = benchmarks.yields[crop.id]
             result.benchmark_notes.append(f"Урожайність — орієнтир за статистикою ({result.yield_t_ha.source}).")
-        cost = cost or snapshot.costs_per_ha.get(crop.id)
-        if cost is None and crop.id in benchmarks.costs:
-            benchmark_cost = benchmarks.costs[crop.id]
-            cost = CropCost(value=benchmark_cost.value_uah_ha)
+        if benchmark_cost:
             result.costs_uah_ha = cost.value
             result.benchmark_notes.append(f"Виробничі витрати — орієнтир ({benchmark_cost.source}).")
     if result.yield_t_ha is None:
@@ -269,23 +329,31 @@ def _compute_economics(
                                          f"rules={rules.version}; source={params.source.ref}; "
                                          f"status={params.status}")
     result.transformations.extend(price.transformations)
+    _apply_price_totals(result, cost, benchmark_cost, consumed_logistics)
+    return result
+
+
+def _apply_price_totals(result, cost, benchmark_cost, consumed_logistics):
+    price = result.price
     if price.low is None or price.high is None or result.yield_t_ha is None:
-        return result
+        return
     yields = result.yield_t_ha
     revenue = {name: getattr(price, name)
                * getattr(yields, name) for name in ("low", "base", "high")}
     result.revenue_uah_ha = ScenarioValues(**revenue)
     result.transformations.append("revenue scenarios: price_s UAH/t × yield_s t/ha")
     if cost is None:
-        return result
+        return
     drying = 0 if "drying" in cost.includes else cost.drying_per_t
     logistics = 0 if consumed_logistics or "logistics" in cost.includes else cost.logistics_per_t
     variable = drying + logistics
     costs = {name: cost.value + variable * getattr(yields, name) for name in revenue}
     margins = {name: revenue[name] - costs[name] for name in revenue}
-    if not margins["low"] <= margins["base"] <= margins["high"]:
+    if price.source == "agrotender_archive":
+        margins["low"], margins["high"] = min(margins.values()), max(margins.values())
+    elif not margins["low"] <= margins["base"] <= margins["high"]:
         result.issues.append("ECON_SCENARIO_ORDER_INVALID")
-        return result
+        return
     result.costs_uah_ha = costs["base"]
     result.margin_uah_ha = ScenarioValues(**margins)
     result.transformations.append(
@@ -294,4 +362,3 @@ def _compute_economics(
         f"includes={cost.includes}; costs(low/base/high)={costs['low']}/{costs['base']}/{costs['high']}")
     result.transformations.append("margin scenarios: revenue_s − cost_s; not profit")
     result.complete = not result.benchmark_notes
-    return result

@@ -67,7 +67,7 @@ class Preparer:
             imported = self._sources(request)
         return digest({"request": request.model_dump(mode="json", by_alias=True, exclude_unset=True),
                        "rules": self.rules.version, "sources": sources, "imported": imported,
-                       "demo": self.settings.demo, "prepare_version": "field-signals-2.2.0",
+                       "demo": self.settings.demo, "prepare_version": "field-signals-2.3.0",
                        "automatic": self.settings.automatic_sources_enabled,
                        "refresh_bucket": (int(datetime.now(timezone.utc).timestamp()) // refresh_interval(self.settings, imported)
                            if self.settings.automatic_sources_enabled and not self.settings.demo
@@ -227,6 +227,7 @@ class Preparer:
             geom_hash=geom.geom_hash, as_of_date=request.as_of_date, prepared_at=now, region=region,
             gaez=gaez, history=history, weather=weather, satellite=satellite,
             field_signals=signals, prices=prices, agrotender_prices=agrotender_prices,
+            agrotender_scenarios=True if agrotender_prices else None,
             economics_benchmarks=economics_benchmarks,
             exchange_rates=rates, costs_per_ha=costs, source_errors=errors, assumptions=assumptions,
             request_hash=self.request_hash(request, imported),

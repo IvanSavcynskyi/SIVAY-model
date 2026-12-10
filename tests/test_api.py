@@ -127,14 +127,15 @@ def test_history_changes_in_request_invalidate_snapshot_and_replay(api):
 def test_public_contract_and_openapi_expose_only_useful_fields(api):
     client, _ = api
     result = client.post("/v1/recommendations", json=request_payload()).json()
-    expected = {"recommendation_id", "snapshot_id", "status", "as_of_date", "demo",
+    expected = {"recommendation_id", "snapshot_id", "status", "verdict", "as_of_date", "demo",
                 "results", "warnings"}
     assert set(result) == expected
     assert result["warnings"]
+    assert result["verdict"]
     for crop in result["results"]:
         assert set(crop) == {"rank", "crop_id", "name_uk", "score", "score_explanation", "economics"}
         assert 0 <= crop["score"] <= 1
-        assert "Центральне значення" in crop["score_explanation"]
+        assert "GAEZ" in crop["score_explanation"]
         assert crop["economics"] == dict.fromkeys([
             "price_uah_t", "price_date", "yield_t_field", "revenue_uah_field",
             "costs_uah_field", "margin_uah_field"])

@@ -150,10 +150,11 @@
 [`examples/real-response.json`](../examples/real-response.json).
 
 - Один підсумковий `status`: `ok`, `limited`, `needs_input`, `abstain`, `error`.
+- Короткий `verdict` про лідера, рівні позиції або відсутність кандидатів.
 - `recommendation_id` для GET, `snapshot_id` для replay, `as_of_date`, `demo`.
 - `results`: від 0 до 5 культур із `rank`, `crop_id`, `name_uk`, числовим
   `score`, `score_explanation` та `economics`.
-- Спільні `warnings`, включно з обмеженнями й потрібними уточненнями.
+- Спільні `warnings` для обмежень, що впливають на поточне рішення.
 - `economics`: ціна у грн/т із датою, урожай у тоннах, виручка, витрати й маржа
   у грн на все поле. Невідомі значення завжди присутні як `null`.
 

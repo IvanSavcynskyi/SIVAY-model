@@ -15,12 +15,14 @@ from app.domain import (
     RotationResult, RuleSet, StabilityResult, TraceEvent, WeatherResult, as_of_cutoff,
 )
 from app.features.economics import compute_economics
+from app.ranking.sowing import SowingPlan
 
 ALGORITHM_VERSION = "gaez-baseline-1.0.0"
 
 
 def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
-                       rules: RuleSet) -> RecommendationResult:
+                       rules: RuleSet, *, sowing_plans: dict[str, SowingPlan] | None = None
+                       ) -> RecommendationResult:
     cutoff = as_of_cutoff(req.as_of_date)
     trace, not_evaluated, excluded, below = [], [], [], []
     def event(code, crop=None, **params):
@@ -48,9 +50,8 @@ def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
         for crop in sorted(rules.catalog, key=lambda c: c.id):
             if crop.season_type not in seasons or crop.status == "retired":
                 continue
-            # Calendar semantics only: winter belongs to prior calendar year.
             latest_sowing_year = req.target_season.harvest_year - (crop.season_type == "winter")
-            if req.as_of_date.year > latest_sowing_year:
+            if sowing_plans is None and req.as_of_date.year > latest_sowing_year:
                 not_evaluated.append(NotEvaluatedCrop(crop_variant=crop.id, reason="TARGET_SOWING_YEAR_PASSED"))
                 continue
             parent = crop.parent_crop or crop.id.removesuffix("_winter").removesuffix("_spring").removesuffix("_grain")
@@ -59,6 +60,10 @@ def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
                 ref = event("USER_CONSTRAINT", crop.id)
                 excluded.append(ExcludedCrop(crop_variant=crop.id, gate="USER_CONSTRAINT",
                     text="Культуру виключено користувачем.", trace_event_id=ref))
+                continue
+            if sowing_plans is not None and sowing_plans[crop.id].window_closed:
+                not_evaluated.append(NotEvaluatedCrop(crop_variant=crop.id, reason="SOWING_WINDOW_CLOSED"))
+                event("SOWING_WINDOW_CLOSED", crop.id, season=crop.season_type)
                 continue
             if crop.gaez_code is None:
                 not_evaluated.append(NotEvaluatedCrop(crop_variant=crop.id, reason="NOT_IN_GAEZ_CATALOG"))

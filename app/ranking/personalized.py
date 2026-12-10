@@ -1,14 +1,14 @@
 """Personalized risk ordering over real GAEZ, without invented yield multipliers."""
-from datetime import date
 from statistics import median
 
 from app.canonical import digest
 from app.domain import (Explanation, InputRequest, PersonalizationAssessment,
                         PersonalizationResult, RecommendationResult, StabilityResult, TraceEvent)
 from app.ranking.baseline import recommend_baseline
+from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
-ALGORITHM_VERSION = "personalized-2.0.0"
+ALGORITHM_VERSION = "personalized-2.1.0"
 ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
 
 
@@ -67,27 +67,20 @@ def _rotation(crop, req, snap, policy):
     return assessments
 
 
-def _rule(rule, crop, req, snap):
+def _rule(rule, crop, req, snap, plan):
     if not any(selector == "*" or selector == crop.id or selector == parent(crop.id)
                for selector in rule.crops):
         return None
     facts = {"metric": rule.metric, "operator": rule.operator, "threshold": rule.threshold,
-             "horizon_days": rule.horizon_days, "weight": rule.weight, "full_risk_at": rule.full_risk_at}
-    plans = snap.field_signals.weather.get("sowing_dates", {})
-    sowing = plans.get(crop.id, plans.get(parent(crop.id)))
-    if sowing is None:
-        return _assessment(rule.id, rule.source, "unknown", rule.priority,
-                           "Потрібна запланована дата посіву для застосування поточних умов.", **facts)
-    sowing = date.fromisoformat(sowing)
-    facts["sowing_date"] = sowing.isoformat()
-    expected_year = req.target_season.harvest_year - (crop.season_type == "winter")
-    if sowing.year != expected_year:
+             "horizon_days": rule.horizon_days, "weight": rule.weight, "full_risk_at": rule.full_risk_at,
+             "sowing_date": plan.when.isoformat(), "sowing_date_source": plan.source}
+    if not plan.year_matches:
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Дата посіву не відповідає цільовому сезону цієї культури; уточніть план посіву.", **facts)
     horizon = min(7, rule.horizon_days) if rule.metric.startswith("forecast.") else rule.horizon_days
-    if not 0 <= (sowing - req.as_of_date).days <= horizon:
+    if not 0 <= (plan.when - req.as_of_date).days <= horizon:
         return _assessment(rule.id, rule.source, "not_applicable", 0,
-            "Умови на поточну дату не поширюються на цей строк посіву; потрібне оновлення ближче до посіву.", **facts)
+            "Умови на поточну дату не поширюються на цей строк посіву.", outside_horizon=True, **facts)
     if rule.requires_vegetation:
         cover = snap.field_signals.metrics.get("NDVI.mean")
         facts.update(vegetation_ndvi=cover, vegetation_threshold=rule.vegetation_threshold)
@@ -108,22 +101,24 @@ def _rule(rule, crop, req, snap):
 
 
 def recommend_personalized(req, snap, rules):
-    result = recommend_baseline(req, snap, rules).model_copy(deep=True)
+    plans = {crop.id: sowing_plan(crop, req, snap, rules, parent(crop.id)) for crop in rules.catalog}
+    result = recommend_baseline(req, snap, rules, sowing_plans=plans)
     policy = snap.field_signals.policy
     if policy is None or not result.results:
-        return result
-    candidates, trace = [], list(result.trace)
+        return _version_result(result, req, snap, rules, policy)
+    candidates, trace = [], result.trace
     for variant in rules.catalog:
         # Evaluate every eligible candidate before truncating to five; otherwise
         # a previously sixth crop could never replace a risky top-five crop.
         single_rules = rules.model_copy(update={"catalog": [variant]})
-        single = recommend_baseline(req, snap, single_rules)
+        single = recommend_baseline(req, snap, single_rules, sowing_plans=plans)
         if not single.results:
             continue
         candidate = single.results[0]
+        plan = plans[variant.id]
         assessments = _rotation(variant, req, snap, policy)
         assessments += [assessment for rule in policy.rules
-                        if (assessment := _rule(rule, variant, req, snap)) is not None]
+                        if (assessment := _rule(rule, variant, req, snap, plan)) is not None]
         priority = max((a.priority for a in assessments), default=0)
         weighted = calculate_weighted(candidate.agro_score, assessments, policy)
         candidate.ranking_score = weighted.final_score
@@ -131,7 +126,9 @@ def recommend_personalized(req, snap, rules):
             policy_status=policy.status, risk_priority=priority, assessments=assessments,
             ranking_method="rotation_then_weighted_score", weighted=weighted,
             metrics=snap.field_signals.metrics, sources=snap.field_signals.metric_sources,
-            evidence={"indices": snap.field_signals.indices, "images": snap.field_signals.images,
+            evidence={"sowing": {"date": plan.when.isoformat(), "source": plan.source,
+                                 "year_matches": plan.year_matches},
+                      "indices": snap.field_signals.indices, "images": snap.field_signals.images,
                       "weather": snap.field_signals.weather, "issues": snap.field_signals.issues})
         identifier = "personalize:" + variant.id
         trace.append(TraceEvent(id=identifier, code="PERSONALIZATION", crop=variant.id,
@@ -154,8 +151,12 @@ def recommend_personalized(req, snap, rules):
         ordered = sorted(candidates, key=lambda c: (*order(c)[:2], -getattr(c.ranking_score, endpoint),
                                                    -c.ranking_score.mid, c.crop_variant))
         endpoint_ranks.append({c.crop_variant: rank for rank, c in enumerate(ordered, 1)})
+    previous, tier = None, 0
     for rank, candidate in enumerate(candidates[:req.options.max_results], 1):
-        candidate.rank, candidate.tier = rank, rank
+        key = order(candidate)[:-1]
+        if key != previous:
+            previous, tier = key, tier + 1
+        candidate.rank, candidate.tier = rank, tier
         positions = [ranks[candidate.crop_variant] for ranks in endpoint_ranks]
         candidate.stability = StabilityResult(p_top5=sum(p <= 5 for p in positions) / 3,
             rank_range=(min(positions), max(positions)), rank_median=median(positions),
@@ -163,10 +164,11 @@ def recommend_personalized(req, snap, rules):
     result.results = candidates[:req.options.max_results]
     result.trace = trace
     result.mode = "LIMITED" if result.results else "ABSTAIN"
+    metric_names = snap.field_signals.metrics
     result.data_quality.by_source.update(
-        field_indices="medium" if snap.field_signals.indices else "missing",
+        field_indices="medium" if any(k.startswith(("NDVI.", "NDMI.")) for k in metric_names) else "missing",
         imagery="medium" if snap.field_signals.images else "missing",
-        local_weather="medium" if any(k.startswith("weather.") for k in snap.field_signals.metrics) else "missing")
+        local_weather="medium" if any(k.startswith(("weather.", "forecast.")) for k in metric_names) else "missing")
     needed = {(item.field, item.why) for item in result.requests_for_input}
     if not snap.history.records:
         needed.add(("crop_history", "Додайте історію культур за попередні роки для перевірки сівозміни."))
@@ -174,14 +176,22 @@ def recommend_personalized(req, snap, rules):
         needed.add(("personalization.policy.rules",
             "Додайте правила господарства для впливу NDVI/NDMI та локальної погоди; універсальних порогів немає."))
     for candidate in result.results:
+        plan = plans[candidate.crop_variant]
         for assessment in candidate.personalization.assessments:
             if assessment.outcome == "unknown":
                 field = "crop_history" if assessment.rule_id.startswith("rotation.") else (
-                    "personalization.sowing_dates" if "sowing_date" not in assessment.facts else assessment.facts["metric"])
+                    "personalization.sowing_dates" if not plan.year_matches else assessment.facts["metric"])
                 needed.add((field, assessment.explanation_uk))
     result.requests_for_input = [InputRequest(field=field, why=why) for field, why in sorted(needed)]
+    result.provenance.price_ids = sorted({crop.economics.price.price_id for crop in result.results
+        if crop.economics and crop.economics.price and crop.economics.price.price_id})
+    return _version_result(result, req, snap, rules, policy)
+
+
+def _version_result(result, req, snap, rules, policy):
     result.provenance.algorithm_version = ALGORITHM_VERSION
-    result.provenance.rules_version += "+" + policy.version + "+" + digest(policy.model_dump(mode="json"))[:12]
+    if policy:
+        result.provenance.rules_version += "+" + policy.version + "+" + digest(policy.model_dump(mode="json"))[:12]
     result.recommendation_id = "rec_" + digest({"algorithm": ALGORITHM_VERSION,
         "request": req.model_dump(mode="json"), "snapshot": snap.model_dump(mode="json"),
         "rules": rules.model_dump(mode="json")})[:32]

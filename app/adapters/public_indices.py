@@ -24,6 +24,10 @@ ASSET_HOSTS = {"sentinel-cogs.s3.us-west-2.amazonaws.com",
                "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"}
 
 
+class NoUsableSentinelScenes(ValueError):
+    """A successful search with no scenes or no clear index pixels."""
+
+
 class PublicIndices:
     def __init__(self, transport=None, opener=rasterio.open, clock=lambda: datetime.now(timezone.utc)):
         self.transport, self.opener, self.clock = transport, opener, clock
@@ -35,6 +39,7 @@ class PublicIndices:
                 "datetime": f"{(now-timedelta(days=30)).isoformat()}/{now.isoformat()}",
                 "limit": 30, "sortby": [{"field": "properties.datetime", "direction": "desc"}]})
         by_day, rejected, last_error = {}, [], None
+        seen_ids, empty_scenes = set(), 0
         features = document.get("features")
         if not isinstance(features, list):
             raise ValueError("INVALID_STAC_RESPONSE")
@@ -47,34 +52,44 @@ class PublicIndices:
                     for items in dates.values() if position < len(items)]
         started, processed = time.monotonic(), 0
         for item in features[:30]:
-            if sum(value[0] >= .8 for value in by_day.values()) >= 3 or processed >= 8 or time.monotonic()-started > 60:
+            if sum(value[0][0] >= .8 for value in by_day.values()) >= 3 or processed >= 8 or time.monotonic()-started > 60:
                 break
             try:
+                scene_id = item["id"]
+                if scene_id in seen_ids:
+                    continue
+                seen_ids.add(scene_id)
                 acquired = datetime.fromisoformat(item["properties"]["datetime"].replace("Z", "+00:00"))
                 if not now-timedelta(days=30) <= acquired <= now:
                     continue
                 day = acquired.date()
-                if day in by_day and by_day[day][0] >= .8:
+                if day in by_day and by_day[day][0][0] >= .8:
                     continue
                 if not shape(item["geometry"]).intersects(geometry.geometry):
                     continue
                 processed += 1
                 image = self._window_image(item, geometry, acquired)
                 entries, metadata = image_indices(image, geometry)
-                metadata.update(stac_item_id=item["id"], collection="sentinel-2-c1-l2a",
+                metadata.update(stac_item_id=scene_id, collection="sentinel-2-c1-l2a",
                     resampling="average_reflectance_nearest_quality_on_native_SWIR_grid",
                     source="Earth Search / Sentinel-2 L2A")
-                coverage = min(s.observations[0].valid_pixel_fraction for s in entries)
+                fractions = [series.observations[0].valid_pixel_fraction for series in entries]
+                coverage = (min(fractions) if len(entries) == 2 else 0, max(fractions))
                 if day not in by_day or coverage > by_day[day][0]:
                     by_day[day] = (coverage, metadata, entries)
             except (KeyError, ValueError, OSError, rasterio.errors.RasterioError) as exc:
                 rejected.append(item.get("id", "unknown"))
-                last_error = str(exc)
+                if str(exc) == "IMAGE_HAS_NO_VALID_INDEX_PIXELS":
+                    empty_scenes += 1
+                else:
+                    last_error = str(exc)
         if not by_day:
+            if last_error is None:
+                raise NoUsableSentinelScenes("SENTINEL_NO_VALID_PIXELS" if empty_scenes else "SENTINEL_NO_SCENES")
             raise ValueError("NO_USABLE_SENTINEL_SCENES" + (": " + last_error if last_error else ""))
         # Distinct acquisition dates are needed for a trend. Overlapping tiles
         # from one pass never consume all slots or masquerade as vegetation change.
-        selected = sorted(by_day.items(), key=lambda entry: (entry[1][0] >= .8, entry[0]), reverse=True)[:3]
+        selected = sorted(by_day.items(), key=lambda entry: (entry[1][0][0] >= .8, entry[0]), reverse=True)[:3]
         scenes = [value[1] for _, value in selected]
         series = [s.model_dump(mode="json") for _, value in selected for s in value[2]]
         return {"indices": series, "images": scenes, "rejected_scenes": rejected,

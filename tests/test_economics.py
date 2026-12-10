@@ -92,6 +92,14 @@ def test_public_benchmarks_use_regional_series_and_keep_archival_freight_referen
     assert result.yield_t_ha == references.yields[crop.id]
     assert not result.complete and not result.applied_to_rank
 
+    snapshot.agrotender_scenarios = True
+    result = compute_economics(crop, request, snapshot, rules)
+    assert result.price.source == "agrotender_archive"
+    assert result.price.price_date == date(2023, 12, 1)
+    assert result.revenue_uah_ha.base == result.price.base * result.yield_t_ha.base
+    assert result.margin_uah_ha.base == result.revenue_uah_ha.base - result.costs_uah_ha
+    assert not result.complete and not result.applied_to_rank
+
 
 def test_without_costs_revenue_remains_informational():
     crop, request, snapshot, rules = inputs()

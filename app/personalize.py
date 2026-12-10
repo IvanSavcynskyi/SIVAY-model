@@ -48,7 +48,11 @@ def prepare_signals(request, geometry, imported, settings, errors):
             data = doc["data"]
             if data.get("error") or data.get("forecast_error"):
                 code = data.get("error") or data["forecast_error"]
-                errors.append(SourceError(source=kind, code=code, message="Public source is partially or fully unavailable."))
+                message = {
+                    "SENTINEL_NO_VALID_PIXELS": "Sentinel-2 scenes contain no usable index pixels for this field.",
+                    "SENTINEL_NO_SCENES": "No Sentinel-2 scenes cover the field in the search period.",
+                }.get(code, "Public source is partially or fully unavailable.")
+                errors.append(SourceError(source=kind, code=code, message=message))
                 signals.issues.append(code)
             if kind == "indices":
                 for row in data.get("indices", []):

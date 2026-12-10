@@ -19,6 +19,7 @@ from app.features.personalization import build_index_signals, build_local_weathe
 from app.geo import validate_geometry
 from app.main import create_app
 from app.ranking.personalized import recommend_personalized
+from app.rules import load_rules
 from app.service import RecommendationService
 from test_gaez import make_store
 from test_ranking import layer, request, rules, snapshot
@@ -231,6 +232,35 @@ def test_variant_specific_rules_do_not_apply_to_other_season_and_bad_plan_is_unk
     assert "сезону" in rows["wheat_winter"].assessments[0].explanation_uk
 
 
+def test_december_recommendation_skips_ozimi_and_uses_spring_start_without_penalty():
+    from app.api.responses import recommendation_response
+
+    winter = next(c for c in load_rules("rules").catalog if c.id == "wheat_winter")
+    spring = winter.model_copy(update={"id": "wheat_spring", "name_uk": "Пшениця яра", "season_type": "spring"})
+    rule_set = rules([winter, spring]).model_copy(update={"demo": False, "sowing_windows": []})
+    december = date(2026, 12, 10)
+    req = request().model_copy(update={"as_of_date": december})
+    snap = snapshot(as_of_date=december, demo=False, field_signals=FieldSignals(policy=policy(rules=[{
+        "id": "water", "crops": ["*"], "metric": "weather.precip_7d", "operator": "lt",
+        "threshold": 10, "weight": .2, "source": "synthetic", "explanation_uk": "Вода.",
+    }]), metrics={"weather.precip_7d": 0}))
+    result = recommend_personalized(req, snap, rule_set)
+    crop, = result.results
+    assert crop.crop_variant == "wheat_spring" and crop.ranking_score == crop.agro_score
+    assert crop.personalization.evidence["sowing"]["date"] == "2027-03-01"
+    assessment, = crop.personalization.assessments
+    assert assessment.outcome == "not_applicable"
+    response = recommendation_response(result)
+    assert response.verdict == "Перший кандидат для розгляду — Пшениця яра."
+    assert response.warnings == ["Посівне вікно для озимих завершилося."]
+
+    snap.field_signals.weather["sowing_dates"] = {"wheat_winter": "2026-12-15"}
+    explicit = recommend_personalized(req, snap, rule_set)
+    candidate = next(c for c in explicit.results if c.crop_variant == "wheat_winter")
+    assert candidate.personalization.evidence["sowing"]["source"] == "provided"
+    assert candidate.ranking_score.mid < candidate.agro_score.mid
+
+
 def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(tmp_path, monkeypatch):
     import app.api.routes as routes
     class FrozenClock(datetime):
@@ -272,7 +302,7 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         assert row.personalization.metrics["NDVI.mean"] == pytest.approx(.5)
         assert row.personalization.metrics["weather.precip_7d"] == 7
         assert row.personalization.risk_priority == 1
-        assert stored.provenance.algorithm_version == "personalized-2.0.0"
+        assert stored.provenance.algorithm_version == "personalized-2.1.0"
         assert first["results"][0]["score"] == row.ranking_score.mid
         assert "personalization" not in first["results"][0]
         snap = first["snapshot_id"]

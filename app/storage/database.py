@@ -120,6 +120,16 @@ class Storage:
             row = session.get(RecommendationRow, recommendation_id)
             return RecommendationResult.model_validate(row.result) if row else None
 
+    def find_personalized_recommendation(self, snapshot_id: str) -> RecommendationResult | None:
+        with Session(self.engine) as session:
+            provenance = RecommendationRow.result["provenance"]
+            algorithm = provenance["algorithm_version"].as_string()
+            row = session.scalars(select(RecommendationRow).where(
+                provenance["snapshot_id"].as_string() == snapshot_id,
+                algorithm.startswith("personalized-"),
+            ).order_by(RecommendationRow.created_at.desc(), RecommendationRow.id).limit(1)).first()
+            return RecommendationResult.model_validate(row.result) if row else None
+
     def get_recommendation_request(self, recommendation_id: str) -> RecommendationRequest | None:
         """Original geometry supplies field totals without consulting current sources."""
         with Session(self.engine) as session:

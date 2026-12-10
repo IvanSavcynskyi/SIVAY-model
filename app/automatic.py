@@ -3,16 +3,18 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
 
-from app.adapters.public_indices import PublicIndices
+from app.adapters.public_indices import NoUsableSentinelScenes, PublicIndices
 from app.adapters.public_weather import PublicWeather
 from app.domain import SourceError, as_of_cutoff
 
-COLLECTION_VERSION = "public-field-data-1.0.0"
+COLLECTION_VERSION = "public-field-data-1.1.0"
 logger = logging.getLogger(__name__)
+NO_IMAGERY_CODES = {"SENTINEL_NO_VALID_PIXELS", "SENTINEL_NO_SCENES"}
 
 
 def source_failed(document):
-    return bool(document and (document["data"].get("error") or document["data"].get("forecast_error")))
+    data = document["data"] if document else {}
+    return bool(data.get("forecast_error") or (data.get("error") and data["error"] not in NO_IMAGERY_CODES))
 
 
 def refresh_interval(settings, imported):
@@ -68,6 +70,10 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors):
         for kind, future in pending.items():
             try:
                 data = future.result()
+            except NoUsableSentinelScenes as exc:
+                previous = work[kind][1]
+                data = {**(previous["data"] if previous else {}), "error": str(exc)}
+                logger.info("Sentinel-2 has no usable field observations (%s)", exc)
             except Exception:
                 logger.warning("Automatic %s source unavailable", kind, exc_info=True)
                 # Optional network sources never remove usable GAEZ or crop

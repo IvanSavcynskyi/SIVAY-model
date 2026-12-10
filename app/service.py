@@ -36,6 +36,10 @@ class RecommendationService:
             raise LookupError("SNAPSHOT_NOT_FOUND")
         if snapshot.input_hash != digest(request.model_dump(mode="json", by_alias=True, exclude_unset=True)):
             raise ValueError("SNAPSHOT_REQUEST_MISMATCH")
+        if self.profile == "personalized":
+            saved = self.storage.find_personalized_recommendation(snapshot_id)
+            if saved is not None:
+                return saved
         return enrich_result(self._rank(request, snapshot))
 
     def _rank(self, request, snapshot):

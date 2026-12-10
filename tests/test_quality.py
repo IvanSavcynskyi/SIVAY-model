@@ -373,10 +373,13 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         assert fallback_response.status_code == 200, fallback_response.text
         fallback = fallback_response.json()
         reference = fallback["results"][0]["economics"]
-        assert reference["price_uah_t"] is reference["margin_uah_field"] is None
-        historical, = [warning for warning in fallback["warnings"] if warning.startswith("AgroTender")]
-        assert historical == ("AgroTender, архів: Пшениця 3 клас, UA-51, 2023-12-01 — "
-                              "8800 (валюту й одиницю не підтверджено).")
+        assert reference["price_uah_t"] == 8800
+        assert reference["price_date"] == "2023-12-01"
+        assert reference["margin_uah_field"] is None
+        assert sum("AgroTender" in warning for warning in fallback["warnings"]) == 1
+        details = client.get(f"/v1/recommendations/{fallback['recommendation_id']}/analysis").json()
+        quote, = details["crops"][0]["economics"]["historical_prices"]
+        assert quote["amount"] == 8800 and quote["currency"] is None and quote["unit"] is None
         price = client.post("/v1/prices/import", json={
             "csv": "crop,price\nwheat_spring,8500\n", "currency": "UAH", "unit": "t",
             "price_date": "2026-08-31", "published_at": "2026-08-31T08:00:00Z",
@@ -393,7 +396,7 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         row = first["results"][0]
         assert row["crop_id"] == "wheat_spring"
         assert row["economics"]["price_uah_t"] == 8500
-        assert not any(warning.startswith("AgroTender") for warning in first["warnings"])
+        assert not any("AgroTender" in warning for warning in first["warnings"])
         assert row["score"] == fallback["results"][0]["score"]
         assert client.post("/v1/recommendations", json=payload,
                            params={"snapshot_id": fallback["snapshot_id"]}).json() == fallback
@@ -448,4 +451,4 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         assert limited["status"] == "limited" and limited["results"]
         limited_stored = service.storage.get_recommendation(limited["recommendation_id"])
         assert any(error.source == "weather" for error in limited_stored.provenance.source_errors)
-        assert "Частина джерел даних недоступна; результат враховує наявні дані." in limited["warnings"]
+        assert limited["warnings"] == first["warnings"]
