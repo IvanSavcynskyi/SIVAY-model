@@ -313,7 +313,7 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         assert row.personalization.metrics["NDVI.mean"] == pytest.approx(.5)
         assert row.personalization.metrics["weather.precip_7d"] == 7
         assert row.personalization.risk_priority == 1
-        assert stored.provenance.algorithm_version == "personalized-2.4.0"
+        assert stored.provenance.algorithm_version == "personalized-2.5.0"
         assert first["results"][0]["score"] == row.ranking_score.mid
         assert "personalization" not in first["results"][0]
         snap = first["snapshot_id"]

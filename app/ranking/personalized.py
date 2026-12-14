@@ -10,7 +10,7 @@ from app.ranking.baseline import recommend_baseline
 from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
-ALGORITHM_VERSION = "personalized-2.4.0"
+ALGORITHM_VERSION = "personalized-2.5.0"
 ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
 
 
