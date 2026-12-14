@@ -318,3 +318,12 @@ def test_policy_thresholds_are_validated_and_shipped_policy_loads():
     shipped = PersonalizationPolicy.model_validate_json(
         open("rules/personalization.json", encoding="utf-8").read())
     assert shipped.suitability_min == 0.3 and shipped.profit_weight == 0.4
+
+
+def test_every_economics_code_in_the_model_has_a_ukrainian_label():
+    import re
+    from pathlib import Path
+    from app.api.responses import ECON_ISSUES_UK
+    codes = {code for path in Path("app").rglob("*.py")
+             for code in re.findall(r'"(ECON_[A-Z_]+)"', path.read_text(encoding="utf-8"))}
+    assert codes - set(ECON_ISSUES_UK) == set()

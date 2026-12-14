@@ -31,6 +31,18 @@ ECON_ISSUES_UK = {
     "ECON_PRICE_SCENARIOS_UNAPPROVED": "Цінові сценарії не затверджено",
     "ECON_FX_MISSING": "Немає курсу валют",
     "ECON_QUALITY_BASIS_UNVERIFIED": "Якість товару для ціни не підтверджена",
+    "ECON_AGROTENDER_TABLE": "Ціна за котируваннями AgroTender",
+    "ECON_AGROTENDER_ARCHIVE": "Ціна за архівом котирувань AgroTender",
+    "ECON_VAT_RATE_MISSING": "Не вказано ставку ПДВ",
+    "ECON_FX_AMBIGUOUS": "Неоднозначний курс валют",
+    "ECON_BASIS_MISMATCH": "Базис поставки ціни не збігається",
+    "ECON_LOGISTICS_ALREADY_INCLUDED": "Логістику вже враховано в ціні",
+    "ECON_CONTRACT_AMBIGUOUS": "Неоднозначні умови контракту",
+    "ECON_BUSHEL_FACTOR_MISSING": "Немає коефіцієнта перерахунку бушелів",
+    "ECON_PRICE_SCENARIOS_INVALID": "Некоректний діапазон ціни",
+    "ECON_SCENARIO_ORDER_INVALID": "Некоректні сценарії економіки",
+    "ECON_NORMALIZED_PRICE_NONPOSITIVE": "Некоректна ціна після перерахунку",
+    "ECON_SNAPSHOT_AS_OF_MISMATCH": "Дата економічних даних не збігається",
 }
 
 
