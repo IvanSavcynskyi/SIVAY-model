@@ -24,7 +24,6 @@ from pyproj import Transformer
 from rasterio.enums import Resampling
 from rasterio.features import geometry_mask
 from rasterio.vrt import WarpedVRT
-from rasterio.windows import Window, from_bounds, transform as window_transform
 from shapely import transform as shapely_transform
 from shapely.geometry import box, mapping
 

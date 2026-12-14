@@ -10,7 +10,6 @@ This describes typical seasonality 2023 onward; it is not a price forecast.
     docker exec -i sivay-api-1 python - < scripts/price_seasonality.py > rules/economics/price_seasonality.json
 """
 import json
-import sys
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from statistics import mean, median

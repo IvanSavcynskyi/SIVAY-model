@@ -1,5 +1,4 @@
 import json
-from datetime import date
 
 import httpx
 import numpy as np
@@ -17,8 +16,9 @@ from test_ranking import request
 def test_soilgrids_thickness_weighted_topsoil_and_validation():
     def respond(req):
         assert req.url.params.get_list("depth") == ["0-5cm", "5-15cm", "15-30cm"]
-        layer = lambda name, values: {"name": name, "depths": [
-            {"label": label, "values": {"mean": value}} for label, value in zip(["0-5cm", "5-15cm", "15-30cm"], values)]}
+        def layer(name, values):
+            return {"name": name, "depths": [{"label": label, "values": {"mean": value}}
+                                             for label, value in zip(["0-5cm", "5-15cm", "15-30cm"], values)]}
         return httpx.Response(200, json={"properties": {"layers": [
             layer("phh2o", [50, 60, 70]), layer("clay", [200, 250, 300]), layer("soc", [300, 200, 100])]}})
     data = PublicSoil(httpx.MockTransport(respond)).collect(field_geometry())

@@ -215,8 +215,9 @@ def test_logistic_penalty_is_smooth_monotone_and_keeps_small_residual_for_good_v
 def test_crop_sensitivity_scales_the_same_stress_differently():
     smooth = rule(metric="weather.balance_30d", threshold=-20, full_risk_at=-80, curve="logistic",
                   weight=.15, crop_sensitivity={"maize_grain": 1.25, "soybean": .85})
-    facts = lambda k: PersonalizationAssessment(rule_id="water", source="s", outcome="risk",
-        explanation_uk="x", facts={"value": -40, "crop_sensitivity": k})
+    def facts(k):
+        return PersonalizationAssessment(rule_id="water", source="s", outcome="risk",
+                                         explanation_uk="x", facts={"value": -40, "crop_sensitivity": k})
     maize, soy = (calculate([smooth], [facts(k)], base=1).final_score.mid for k in (1.25, .85))
     assert maize < soy < 1
     with pytest.raises(ValidationError):
