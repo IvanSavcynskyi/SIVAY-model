@@ -72,7 +72,7 @@
   source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
 
 - id: maize_grain
-  name_uk: "Кукурудза на зерно"
+  name_uk: "Кукурудза"
   status: draft
   family: cereals
   season_type: summer

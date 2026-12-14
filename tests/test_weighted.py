@@ -168,8 +168,7 @@ def test_historical_evidence_weakens_with_time_and_remains_neutral_without_data(
     assert all(item.outcome == "not_applicable" for item in missing.personalization.assessments)
 
 
-def test_margin_orders_equal_public_scores_without_changing_them(monkeypatch):
-    from app.api.responses import recommendation_response
+def test_rating_combines_suitability_and_margin_without_changing_scores(monkeypatch):
     from app.domain import EconomicsResult, ScenarioValues
     from app.ranking.baseline import recommend_baseline
 
@@ -191,12 +190,15 @@ def test_margin_orders_equal_public_scores_without_changing_them(monkeypatch):
 
     monkeypatch.setattr("app.ranking.personalized.recommend_baseline", baseline)
     result = recommend_personalized(request(), snap, bundle)
+    # R = 0.6·S + 0.4·M: crop3 (S 87, M 100) leads; a crop without a margin is unrated and last.
     assert [(c.crop_variant, c.tier) for c in result.results] == [
-        ("crop1", 1), ("crop0", 1), ("crop2", 1), ("crop3", 2),
+        ("crop3", 1), ("crop1", 2), ("crop0", 3), ("crop2", 4),
     ]
-    assert [c.ranking_score.mid for c in result.results] == [.9, .9, .9, .87]
-    assert result.results[0].economics.applied_to_rank and not result.results[-1].economics.applied_to_rank
-    assert "Найвища розрахована маржа серед цих культур — Культура 1." in recommendation_response(result).verdict
+    assert [c.ranking_score.mid for c in result.results] == [.87, .9, .9, .9]
+    assert [round(c.rating_index, 1) if c.rating_index is not None else None for c in result.results] == [
+        92.2, 67.9, 54.0, None]
+    assert all(c.economics.applied_to_rank for c in result.results[:3])
+    assert result.results[-1].missing_price and result.results[-1].is_profitable is None
 
 
 def test_logistic_penalty_is_smooth_monotone_and_keeps_small_residual_for_good_values():

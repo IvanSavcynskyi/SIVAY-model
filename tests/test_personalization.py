@@ -313,7 +313,7 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         assert row.personalization.metrics["NDVI.mean"] == pytest.approx(.5)
         assert row.personalization.metrics["weather.precip_7d"] == 7
         assert row.personalization.risk_priority == 1
-        assert stored.provenance.algorithm_version == "personalized-2.5.0"
+        assert stored.provenance.algorithm_version == "personalized-2.6.0"
         assert first["results"][0]["score"] == row.ranking_score.mid
         assert "personalization" not in first["results"][0]
         snap = first["snapshot_id"]
@@ -329,6 +329,17 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         old = client.post("/v1/recommendations", json={**payload, "as_of_date": "2026-08-31"}).json()
         old_stored = service.storage.get_recommendation(old["recommendation_id"])
         assert old_stored.results[0].personalization.evidence["images"] == []
+        # New contract fields over HTTP: a selected crop outside the catalog gets a reason,
+        # and max_results up to 50 is accepted.
+        wide = {**payload, "compare_crops": ["durum_wheat"], "options": {"max_results": 50, "language": "uk"}}
+        extra = client.post("/v1/recommendations", json=wide)
+        assert extra.status_code == 200, extra.text
+        body = extra.json()
+        assert body["rank_total"] >= len(body["results"]) >= 1
+        assert body["selected_not_ranked"] == [{"crop_id": "durum_wheat", "name_uk": None,
+                                                "reason": "Модель поки не оцінює цю культуру."}]
+        assert all(crop["is_selected"] is False for crop in body["results"])
+        assert client.post("/v1/recommendations", json={**payload, "options": {"max_results": 51}}).status_code == 422
 
 
 def test_water_balance_is_compared_with_same_provider_normals_and_season():

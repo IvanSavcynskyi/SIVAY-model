@@ -1,16 +1,16 @@
 """Personalized risk ordering over real GAEZ, without invented yield multipliers."""
-from itertools import groupby
 from math import floor
 from statistics import median
 
 from app.canonical import digest
 from app.domain import (Explanation, InputRequest, PersonalizationAssessment,
-                        PersonalizationResult, RecommendationResult, StabilityResult, TraceEvent)
+                        PersonalizationResult, RecommendationResult, SelectedNotRanked,
+                        StabilityResult, TraceEvent)
 from app.ranking.baseline import recommend_baseline
 from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
-ALGORITHM_VERSION = "personalized-2.5.0"
+ALGORITHM_VERSION = "personalized-2.6.0"
 ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
 
 
@@ -160,11 +160,110 @@ def _rule(rule, crop, req, snap, plan):
         rule.explanation_uk if risk else calm, **facts)
 
 
+MAX_RANKED = 50  # RankedCrop.rank / RecommendationResult.results limit
+
+NOT_RANKED_REASONS_UK = {
+    "SOWING_WINDOW_CLOSED": "Посівне вікно для цієї культури завершилося.",
+    "TARGET_SOWING_YEAR_PASSED": "Рік посіву для заданого сезону вже минув.",
+    "NOT_IN_GAEZ_CATALOG": "Для цієї культури немає шару GAEZ.",
+    "GAEZ_NO_COVERAGE": "Немає даних GAEZ для розташування поля.",
+    "GAEZ_ZERO_SUITABILITY": "Придатність за GAEZ нульова.",
+    "USER_CONSTRAINT": "Культуру виключено обмеженням користувача.",
+}
+
+
+def _matches(selector, crop_id):
+    return selector == crop_id or parent(selector) == parent(crop_id)
+
+
+def _rate(candidates, score_of, margin_of, profit_weight):
+    """Set S, M and R = (1 - w)*S + w*M (all 0-100) on every candidate.
+
+    M = (P - P_min) / (P_max - P_min) * 100 over crops that have a margin. Edge cases:
+    - no margins at all: M and R are None;
+    - no profitable crop (P_max <= 0): M = 0, otherwise the least-bad loss would score 100;
+    - P_max == P_min > 0: M = 100.
+    A crop without a margin keeps S, but its M and R are None and it ranks after rated crops.
+    """
+    margins = {c.crop_variant: margin_of(c) for c in candidates}
+    known = [m for m in margins.values() if m is not None]
+    low, high = (min(known), max(known)) if known else (None, None)
+    for candidate in candidates:
+        margin = margins[candidate.crop_variant]
+        suitability = score_of(candidate).mid * 100
+        if margin is None:
+            profit = rating = None
+        else:
+            if high <= 0:
+                profit = 0.0
+            elif high == low:
+                profit = 100.0
+            else:
+                profit = (margin - low) / (high - low) * 100
+            rating = (1 - profit_weight) * suitability + profit_weight * profit
+        candidate.suitability_index, candidate.profit_index, candidate.rating_index = suitability, profit, rating
+
+
+def _annotate(candidates, req, rules, score_of, margin_of):
+    """Fill UI helper fields: suitability and margin ranks, profitability, applied-adjustment flags."""
+    selected = list(req.compare_crops)
+    by_suitability = sorted(candidates, key=lambda c: (-score_of(c).mid, -score_of(c).lo, c.crop_variant))
+    with_margin = sorted((c for c in candidates if margin_of(c) is not None),
+                         key=lambda c: (-margin_of(c), c.crop_variant))
+    suitability_rank = {c.crop_variant: i for i, c in enumerate(by_suitability, 1)}
+    margin_rank = {c.crop_variant: i for i, c in enumerate(with_margin, 1)}
+    for candidate in candidates:
+        margin = margin_of(candidate)
+        eco = candidate.economics
+        issues = list(dict.fromkeys(eco.issues)) if eco else []
+        candidate.suitability_rank = suitability_rank[candidate.crop_variant]
+        candidate.margin_rank = margin_rank.get(candidate.crop_variant)
+        candidate.is_profitable = None if margin is None else margin > 0
+        candidate.missing_price = eco is None or eco.price is None or "ECON_PRICE_MISSING" in issues
+        candidate.economics_issues = issues
+        weighted = candidate.personalization.weighted
+        candidate.weather_applied = bool(weighted and any(
+            c.outcome in {"risk", "pass"} and c.weight > 0 for c in weighted.contributions))
+        candidate.rotation_applied = any(
+            a.rule_id.startswith("rotation.") and a.outcome in {"risk", "pass"}
+            for a in candidate.personalization.assessments)
+        candidate.saturated = candidate.gaez.suitability_index.mid >= 100.0 - 1e-9
+        candidate.is_selected = any(_matches(sel, candidate.crop_variant) for sel in selected)
+
+
+def _selected_not_ranked(req, rules, result, candidates):
+    """Selected crops that got no rank, each with a Ukrainian reason."""
+    ranked = {c.crop_variant for c in candidates} or {c.crop_variant for c in result.results}
+    reasons = {}
+    for item in result.not_evaluated:
+        reasons.setdefault(item.crop_variant, item.reason)
+    for item in result.below_threshold:
+        reasons.setdefault(item.crop_variant, item.reason)
+    for item in result.excluded:
+        reasons.setdefault(item.crop_variant, "USER_CONSTRAINT" if item.gate == "USER_CONSTRAINT" else item.text)
+    missing = []
+    for selector in dict.fromkeys(req.compare_crops):
+        variants = [v for v in rules.catalog if _matches(selector, v.id)]
+        if not variants:
+            missing.append(SelectedNotRanked(crop_id=selector,
+                reason="Модель поки не оцінює цю культуру."))
+            continue
+        if any(v.id in ranked for v in variants):
+            continue
+        variant = variants[0]
+        code = next((reasons[v.id] for v in variants if v.id in reasons), None)
+        text = NOT_RANKED_REASONS_UK.get(code, code if code and " " in code else None)
+        missing.append(SelectedNotRanked(crop_id=variant.id, name_uk=variant.name_uk,
+            reason=text or "Культуру не оцінено за наявними даними."))
+    return missing
+
+
 def recommend_personalized(req, snap, rules):
     plans = {crop.id: sowing_plan(crop, req, snap, rules, parent(crop.id)) for crop in rules.catalog}
     result = recommend_baseline(req, snap, rules, sowing_plans=plans)
     policy = snap.field_signals.policy
     if policy is None or not result.results:
+        result.selected_not_ranked = _selected_not_ranked(req, rules, result, [])
         return _version_result(result, req, snap, rules, policy)
     candidates, trace = [], result.trace
     for variant in rules.catalog:
@@ -200,42 +299,77 @@ def recommend_personalized(req, snap, rules):
             rank_median=None, label="unavailable", main_driver="personalization_not_calibrated")
         candidate.data_quality.issues += ["PERSONALIZATION_NOT_FIELD_VALIDATED", *snap.field_signals.issues]
         candidates.append(candidate)
-    def agronomic_order(candidate):
-        # Only confirmed rotation conflicts outrank the score. Missing crop
+    min_suitability = policy.suitability_min
+
+    def score_of(candidate):
+        return candidate.ranking_score or candidate.agro_score
+
+    def margin_of(candidate):
+        # Use the base margin whenever present, regardless of economics.complete:
+        # benchmark economics has complete=False but is what the user sees.
+        eco = candidate.economics
+        return eco.margin_uah_ha.base if eco is not None and eco.margin_uah_ha is not None else None
+
+    # M and R depend on the whole candidate set, so compute them before sorting.
+    _rate(candidates, score_of, margin_of, policy.profit_weight)
+
+    def head(candidate):
+        # Only confirmed rotation conflicts outrank the rating. Missing crop
         # history is the same unknown for every crop, so it must not demote
         # crops that merely have more rotation rules (sunflower's return gap).
-        assessments = [a for a in candidate.personalization.assessments
-                       if a.rule_id.startswith("rotation.") and a.outcome == "risk"]
-        # Smooth penalties rarely tie exactly; scores equal at the displayed
-        # precision (whole points of 100) share a group ordered by margin.
-        return (max((a.priority for a in assessments), default=0),
-                len(assessments),
-                -display_points(candidate.ranking_score.mid))
+        risks = [a for a in candidate.personalization.assessments
+                 if a.rule_id.startswith("rotation.") and a.outcome == "risk"]
+        return (max((a.priority for a in risks), default=0), len(risks),
+                score_of(candidate).mid < min_suitability)
 
-    candidates.sort(key=lambda c: (*agronomic_order(c), *_margin_order(c),
-                                   -c.ranking_score.mid, -c.ranking_score.lo, c.crop_variant))
-    for tier, (_, members) in enumerate(groupby(candidates, key=agronomic_order), 1):
-        group = list(members)
-        margin_breaks_tie = len({_margin_order(candidate) for candidate in group}) > 1
-        for candidate in group:
-            candidate.tier = tier
-            if candidate.economics and candidate.economics.central_margin is not None:
-                candidate.economics.applied_to_rank = margin_breaks_tie
+    def order(candidate):
+        # Rotation, then below-threshold crops last, then R (unrated after
+        # rated); equal R is broken by margin, then by suitability.
+        rating, score = candidate.rating_index, score_of(candidate)
+        return (*head(candidate), rating is None, -(rating if rating is not None else 0.0),
+                *_margin_order(candidate), -score.mid, -score.lo, candidate.crop_variant)
+
+    def tier_key(candidate):
+        # Tied: same rotation/threshold and same displayed rating (or, without a
+        # margin, same displayed suitability).
+        rating = candidate.rating_index
+        return (*head(candidate), round(rating, 1) if rating is not None
+                else ("S", display_points(score_of(candidate).mid)))
+
+    candidates.sort(key=order)
+    candidates = candidates[:MAX_RANKED]
+    _annotate(candidates, req, rules, score_of, margin_of)
+    for candidate in candidates:
+        if candidate.economics and candidate.economics.central_margin is not None:
+            candidate.economics.applied_to_rank = candidate.rating_index is not None
     endpoint_ranks = []
     for endpoint in ("lo", "mid", "hi"):
-        ordered = sorted(candidates, key=lambda c: (*agronomic_order(c)[:2],
+        ordered = sorted(candidates, key=lambda c: (*head(c)[:2],
             -getattr(c.ranking_score, endpoint), -c.ranking_score.mid, *_margin_order(c),
             -c.ranking_score.lo, c.crop_variant))
         endpoint_ranks.append({c.crop_variant: rank for rank, c in enumerate(ordered, 1)})
-    for rank, candidate in enumerate(candidates[:req.options.max_results], 1):
-        candidate.rank = rank
+    previous, tier = None, 0
+    for rank, candidate in enumerate(candidates, 1):
+        key = tier_key(candidate)
+        if key != previous:
+            previous, tier = key, tier + 1
+        candidate.rank, candidate.tier = rank, tier
         positions = [ranks[candidate.crop_variant] for ranks in endpoint_ranks]
         candidate.stability = StabilityResult(p_top5=sum(p <= 5 for p in positions) / 3,
             rank_range=(min(positions), max(positions)), rank_median=median(positions),
             label="unavailable", main_driver="fixed_policy_weighted_endpoints_only", scenarios_evaluated=3)
-    result.results = candidates[:req.options.max_results]
+    # Top-N plus selected crops outside it, keeping their true ranks.
+    result.results = [c for i, c in enumerate(candidates) if i < req.options.max_results or c.is_selected]
     result.trace = trace
     result.mode = "LIMITED" if result.results else "ABSTAIN"
+    margins = [m for m in (margin_of(c) for c in candidates) if m is not None]
+    result.rank_total = len(candidates)
+    result.economics_unknown = bool(candidates) and not margins
+    result.no_profitable_crop = bool(margins) and not any(m > 0 for m in margins)
+    result.primary_ok = bool(result.results) and result.results[0].is_profitable is True
+    result.selected_not_ranked = _selected_not_ranked(req, rules, result, candidates)
+    result.rating_weights = {"suitability": round(1 - policy.profit_weight, 4),
+                             "profit": policy.profit_weight}
     metric_names = snap.field_signals.metrics
     result.data_quality.by_source.update(
         field_indices="medium" if any(k.startswith(("NDVI.", "NDMI.")) for k in metric_names) else "missing",

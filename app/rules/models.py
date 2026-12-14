@@ -68,7 +68,7 @@ class CatalogCrop(Reviewed):
 def month_day(value: str | None) -> str | None:
     if value is not None:
         try:
-            parsed = datetime.strptime(value, "%m-%d")
+            parsed = datetime.strptime("2000-" + value, "%Y-%m-%d")  # 2000 is a leap year, so 02-29 is valid
         except ValueError as exc:
             raise ValueError("Expected a valid calendar date in MM-DD format") from exc
         if parsed.strftime("%m-%d") != value:

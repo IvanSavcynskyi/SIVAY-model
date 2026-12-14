@@ -128,12 +128,16 @@ def test_public_contract_and_openapi_expose_only_useful_fields(api):
     client, _ = api
     result = client.post("/v1/recommendations", json=request_payload()).json()
     expected = {"recommendation_id", "snapshot_id", "status", "verdict", "as_of_date", "demo",
-                "results", "warnings"}
+                "results", "warnings", "rank_total", "primary_ok", "no_profitable_crop",
+                "economics_unknown", "selected_not_ranked", "rating_weights"}
     assert set(result) == expected
     assert result["warnings"]
     assert result["verdict"]
     for crop in result["results"]:
-        assert set(crop) == {"rank", "crop_id", "name_uk", "score", "score_explanation", "economics"}
+        assert set(crop) == {"rank", "crop_id", "name_uk", "score", "score_lo", "score_hi",
+            "score_explanation", "suitability_rank", "margin_rank", "rating_index", "suitability_index", "profit_index", "is_profitable",
+            "missing_price", "economics_issues", "economics_notes_uk", "economics_preliminary",
+            "weather_applied", "rotation_applied", "saturated", "is_selected", "economics"}
         assert 0 <= crop["score"] <= 1
         assert "GAEZ" in crop["score_explanation"]
         assert crop["economics"] == dict.fromkeys([

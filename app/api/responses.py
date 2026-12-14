@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.domain import Model, RankedCrop, RecommendationResult
+from app.domain import Model, RankedCrop, RecommendationResult, SelectedNotRanked
 
 
 class CropEconomicsResponse(Model):
@@ -20,12 +20,56 @@ class CropEconomicsResponse(Model):
     margin_p90_uah_field: float | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+ECON_ISSUES_UK = {
+    "ECON_PRICE_MISSING": "Немає ринкової ціни",
+    "ECON_YIELD_MISSING": "Немає даних про урожайність",
+    "ECON_COST_MISSING": "Немає даних про витрати",
+    "ECON_PRICE_TOO_OLD": "Ціна застаріла",
+    "ECON_PRICE_STALE": "Ціна застаріла",
+    "ECON_INPUT_MISSING": "Не передано економічні дані",
+    "ECON_FRESHNESS_POLICY_UNAPPROVED": "Політика свіжості ціни не затверджена",
+    "ECON_PRICE_SCENARIOS_UNAPPROVED": "Цінові сценарії не затверджено",
+    "ECON_FX_MISSING": "Немає курсу валют",
+    "ECON_QUALITY_BASIS_UNVERIFIED": "Якість товару для ціни не підтверджена",
+}
+
+
+def _round1(value):
+    return None if value is None else round(value, 1)
+
+
+def economics_notes_uk(issues):
+    """Ukrainian labels for ECON_* codes; an unknown code gets a neutral label."""
+    return list(dict.fromkeys(ECON_ISSUES_UK.get(code, "Економічні дані неповні") for code in issues))
+
+
 class CropResponse(Model):
-    rank: int = Field(ge=1, le=5)
+    rank: int = Field(ge=1, le=50)
     crop_id: str
     name_uk: str
     score: float = Field(description="Центральна оцінка mid у шкалі 0–1, не ймовірність урожаю.")
+    score_lo: float | None = Field(default=None, description="Нижня межа інтервалу придатності (0–1).")
+    score_hi: float | None = Field(default=None, description="Верхня межа інтервалу придатності (0–1).")
     score_explanation: str
+    suitability_rank: int | None = None
+    margin_rank: int | None = Field(default=None, description="Місце за маржею; null, коли маржі немає.")
+    rating_index: float | None = Field(default=None, description=(
+        "Підсумковий рейтинг R = (1 − w)·S + w·M, 0–100 (головне число); null, коли немає маржі."))
+    suitability_index: float | None = Field(default=None, description=(
+        "Індекс придатності S, 0–100 (GAEZ + сівозміна + погода); те саме, що score × 100."))
+    profit_index: float | None = Field(default=None, description=(
+        "Індекс вигідності M, 0–100: маржа, нормована мін-макс за оціненими культурами "
+        "(100 = найбільша маржа, 0 = найменша); null = маржа невідома."))
+    is_profitable: bool | None = Field(default=None, description="null = маржа невідома, не «збиткова».")
+    missing_price: bool = False
+    economics_issues: list[str] = Field(default_factory=list, description="Коди ECON_*.")
+    economics_notes_uk: list[str] = Field(default_factory=list)
+    economics_preliminary: bool = Field(default=False,
+        description="Маржа спирається на довідкові (бенчмарк) оцінки, а не на повні дані.")
+    weather_applied: bool = False
+    rotation_applied: bool = False
+    saturated: bool = Field(default=False, description="Індекс GAEZ = 100: розрізняє культури лише економіка.")
+    is_selected: bool = False
     economics: CropEconomicsResponse
 
 
@@ -36,8 +80,15 @@ class RecommendationResponse(Model):
     verdict: str
     as_of_date: date
     demo: bool
-    results: list[CropResponse] = Field(max_length=5)
+    results: list[CropResponse] = Field(max_length=50)
     warnings: list[str]
+    rank_total: int = 0
+    primary_ok: bool = False
+    no_profitable_crop: bool = False
+    economics_unknown: bool = False
+    selected_not_ranked: list[SelectedNotRanked] = Field(default_factory=list)
+    rating_weights: dict[str, float] = Field(default_factory=dict, description=(
+        "Ваги рейтингу R: {suitability, profit}; експериментальні."))
 
 
 def _economics(value, field_area_ha):
@@ -185,8 +236,19 @@ def _verdict(result: RecommendationResult, status: str) -> str:
         return ("Для рекомендації потрібне уточнення даних." if status == "needs_input"
                 else "У заданому сезоні й за вибраних обмежень кандидатів немає.")
     best = result.results[0]
+    if result.no_profitable_crop:
+        return (f"За поточними цінами жодна з оцінених культур не прибуткова. "
+                f"Найвища придатність — {best.name_uk}.")
+    if best.is_profitable is False:
+        profitable = [crop for crop in result.results if crop.is_profitable]
+        if profitable:
+            return (f"Перша в рейтингу — {best.name_uk}, але за орієнтовною маржею "
+                    f"перша прибуткова культура — {profitable[0].name_uk}.")
+        return (f"Перша в рейтингу — {best.name_uk}, але вона збиткова за орієнтовною маржею; "
+                f"прибуткові культури є нижче в рейтингу.")
     if best.personalization:
-        tied = [crop for crop in result.results if crop.tier == best.tier]
+        tied = [crop for crop in result.results
+                if crop.tier == best.tier and crop.margin_rank is None]
         if len(tied) > 1:
             names = ", ".join(crop.name_uk for crop in tied)
             verdict = f"Однакова агрономічна оцінка — {names}."
@@ -220,8 +282,23 @@ def recommendation_response(result: RecommendationResult,
         results=[CropResponse(
             rank=crop.rank, crop_id=crop.crop_variant, name_uk=crop.name_uk,
             score=(crop.ranking_score or crop.agro_score).mid,
+            score_lo=(crop.ranking_score or crop.agro_score).lo,
+            score_hi=(crop.ranking_score or crop.agro_score).hi,
             score_explanation=_score_explanation(crop),
+            suitability_rank=crop.suitability_rank, margin_rank=crop.margin_rank,
+            rating_index=_round1(crop.rating_index), suitability_index=_round1(crop.suitability_index),
+            profit_index=_round1(crop.profit_index),
+            is_profitable=crop.is_profitable, missing_price=crop.missing_price,
+            economics_issues=crop.economics_issues,
+            economics_notes_uk=economics_notes_uk(crop.economics_issues),
+            economics_preliminary=bool(crop.economics and crop.economics.margin_uah_ha
+                                       and not crop.economics.complete),
+            weather_applied=crop.weather_applied, rotation_applied=crop.rotation_applied,
+            saturated=crop.saturated, is_selected=crop.is_selected,
             economics=_economics(crop.economics, field_area_ha),
         ) for crop in result.results],
         warnings=_warnings(result),
+        rank_total=result.rank_total or len(result.results), primary_ok=result.primary_ok,
+        no_profitable_crop=result.no_profitable_crop, economics_unknown=result.economics_unknown,
+        selected_not_ranked=result.selected_not_ranked, rating_weights=result.rating_weights,
     )

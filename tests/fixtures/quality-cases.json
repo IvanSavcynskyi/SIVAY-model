@@ -326,7 +326,7 @@
           },
           {
             "id": "maize_grain",
-            "name_uk": "Кукурудза на зерно",
+            "name_uk": "Кукурудза",
             "family": "cereals",
             "season_type": "summer",
             "gaez_code": "MZE",

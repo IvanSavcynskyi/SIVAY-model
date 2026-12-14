@@ -161,7 +161,7 @@ class EconomicsInput(Model):
 
 
 class Options(Model):
-    max_results: int = Field(default=5, ge=1, le=5)
+    max_results: int = Field(default=5, ge=1, le=50)
     language: Literal["uk"] = "uk"
 
 
@@ -180,6 +180,8 @@ class RecommendationRequest(Model):
     economics: EconomicsInput | None = None
     options: Options = Field(default_factory=Options)
     personalization: FieldPersonalizationInput | None = None
+    # Marks crops the user wants to compare. Not a filter: the whole catalog is always evaluated.
+    compare_crops: list[str] = Field(default_factory=list, max_length=50)
 
 
 class RuleSource(Model):
@@ -604,6 +606,10 @@ class PersonalizationPolicy(Model):
     min_valid_fraction: float = Field(default=.8, gt=0, le=1)
     max_index_age_days: int = Field(default=30, ge=1, le=90)
     max_weather_age_days: int = Field(default=3, ge=0, le=7)
+    # EXPERIMENTAL, no agronomic validation. Scale 0-1 (like ranking_score), not 0-100.
+    suitability_min: float = Field(default=0.6, ge=0, le=1)
+    # Weight of profit index M in R = (1 - w)*S + w*M. EXPERIMENTAL.
+    profit_weight: float = Field(default=0.4, ge=0, le=1)
 
     @model_validator(mode="after")
     def consistent_policy(self):
@@ -923,7 +929,7 @@ class CandidateEvaluation(Model):
 
 
 class RankedCrop(Model):
-    rank: int = Field(ge=1, le=5)
+    rank: int = Field(ge=1, le=50)
     crop_variant: str
     name_uk: str
     tier: int = Field(ge=1)
@@ -942,6 +948,18 @@ class RankedCrop(Model):
     near_tie_with: list[str] = Field(default_factory=list)
     personalization: PersonalizationResult | None = None
     ranking_score: Interval | None = None
+    suitability_rank: int | None = None
+    margin_rank: int | None = None  # None without a margin
+    suitability_index: float | None = None  # S, 0-100 (ranking_score.mid * 100)
+    profit_index: float | None = None  # M, 0-100 min-max normalised margin; None without a margin
+    rating_index: float | None = None  # R = (1 - w)*S + w*M; None without a margin
+    is_profitable: bool | None = None  # None = unknown margin, not a loss
+    missing_price: bool = False
+    economics_issues: list[str] = Field(default_factory=list)  # ECON_* codes
+    weather_applied: bool = False
+    rotation_applied: bool = False
+    saturated: bool = False
+    is_selected: bool = False
 
 
 class ExcludedCrop(Model):
@@ -955,6 +973,12 @@ class NotEvaluatedCrop(Model):
     crop_variant: str
     reason: str
     trace_event_id: str | None = None
+
+
+class SelectedNotRanked(Model):
+    crop_id: str
+    name_uk: str | None = None
+    reason: str
 
 
 class InputRequest(Model):
@@ -980,7 +1004,7 @@ class RecommendationResult(Model):
     mode: Mode
     as_of_date: date
     computed_at: AwareDatetime
-    results: list[RankedCrop] = Field(default_factory=list, max_length=5)
+    results: list[RankedCrop] = Field(default_factory=list, max_length=50)
     excluded: list[ExcludedCrop] = Field(default_factory=list)
     below_threshold: list[NotEvaluatedCrop] = Field(default_factory=list)
     not_evaluated: list[NotEvaluatedCrop] = Field(default_factory=list)
@@ -988,6 +1012,12 @@ class RecommendationResult(Model):
     data_quality: DataQualityReport
     provenance: Provenance
     trace: list[TraceEvent] = Field(default_factory=list)
+    rank_total: int = 0
+    primary_ok: bool = False
+    no_profitable_crop: bool = False
+    economics_unknown: bool = False
+    selected_not_ranked: list[SelectedNotRanked] = Field(default_factory=list)
+    rating_weights: dict[str, float] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def referenced_trace(self):

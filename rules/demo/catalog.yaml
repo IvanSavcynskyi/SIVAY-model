@@ -72,7 +72,7 @@
   source: {type: synthetic_test_fixture, ref: "design §5 і §8 demo; додаткові параметри — синтетичні дані тесту", url: null, verified_by: null, verified_at: null}
 
 - id: maize_grain
-  name_uk: "Кукурудза на зерно"
+  name_uk: "Кукурудза"
   status: demo
   family: cereals
   season_type: summer
