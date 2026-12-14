@@ -120,7 +120,10 @@ def test_both_platform_indices_mean_only_and_compatible_trends():
 def test_bad_index_never_supplies_a_ranking_metric(entry, issue):
     signals = FieldSignals()
     build_index_signals([(entry, "bad")], DAY, policy(), signals)
-    assert not signals.metrics
+    # A stale but valid scene may only feed weak historical rules.
+    assert not [name for name in signals.metrics if not name.startswith("history.")]
+    if issue != "STALE":
+        assert not signals.metrics
     assert any(issue in item for item in signals.issues)
 
 
@@ -310,7 +313,7 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         assert row.personalization.metrics["NDVI.mean"] == pytest.approx(.5)
         assert row.personalization.metrics["weather.precip_7d"] == 7
         assert row.personalization.risk_priority == 1
-        assert stored.provenance.algorithm_version == "personalized-2.2.0"
+        assert stored.provenance.algorithm_version == "personalized-2.4.0"
         assert first["results"][0]["score"] == row.ranking_score.mid
         assert "personalization" not in first["results"][0]
         snap = first["snapshot_id"]
@@ -326,3 +329,43 @@ def test_non_demo_ingress_image_ndmi_weather_policy_replay_and_ingestion_cutoff(
         old = client.post("/v1/recommendations", json={**payload, "as_of_date": "2026-08-31"}).json()
         old_stored = service.storage.get_recommendation(old["recommendation_id"])
         assert old_stored.results[0].personalization.evidence["images"] == []
+
+
+def test_water_balance_is_compared_with_same_provider_normals_and_season():
+    from app.domain import ClimateNormals
+    from app.features.climate import doy, hydrological_year_start, normals_from_daily
+    assert hydrological_year_start(DAY) == date(2025, 10, 1)
+    assert doy(date(2024, 2, 29)) == 59 and doy(date(2025, 3, 1)) == 60
+    # Normals are smoothed day-of-year means and need at least five years.
+    rows = [((date(2017, 1, 1) + timedelta(days=i)).isoformat(), 2.0, 1.0) for i in range(365 * 6)]
+    precip, et0, first, last = normals_from_daily(rows)
+    assert (first, last) == (2017, 2022) and precip[200] == pytest.approx(2) and et0[10] == pytest.approx(1)
+    assert normals_from_daily(rows[:365 * 2]) is None
+
+    climate = ClimateNormals(provider="synthetic-station", first_year=2017, last_year=2024,
+                             precip=[1.5] * 366, et0=[2] * 366, available_at="2026-01-01T00:00:00Z")
+    data = weather_input().model_copy(update={"climate": climate})
+    signals = FieldSignals()
+    build_local_weather(data, field_geometry(), DAY, policy(), signals, "station")
+    # Observed −30 mm against a normal of −15 mm for the same 30 days.
+    assert signals.metrics["weather.balance_30d_anomaly"] == pytest.approx(-15)
+    # Season since 1 October is incomplete in the 30-day fixture: no seasonal metric.
+    assert "weather.balance_season_anomaly" not in signals.metrics
+
+    days = (DAY - date(2025, 10, 1)).days
+    full = []
+    for i in range(1, days + 1):
+        day = DAY - timedelta(days=i)
+        full.append(WeatherRecord(valid_time=f"{day}T00:00:00Z", available_at=f"{day}T23:00:00Z",
+            kind="observation", provider="synthetic-station", values={"precip": 1, "et0": 2}))
+    seasonal = FieldSignals()
+    build_local_weather(data.model_copy(update={"records": full}), field_geometry(), DAY, policy(),
+                        seasonal, "station")
+    span = (DAY - timedelta(days=1) - date(2025, 10, 1)).days + 1
+    assert seasonal.metrics["weather.balance_season"] == pytest.approx(-span)
+    assert seasonal.metrics["weather.balance_season_anomaly"] == pytest.approx(-.5 * span)
+
+    other = FieldSignals()
+    foreign = climate.model_copy(update={"provider": "other-model"})
+    build_local_weather(data.model_copy(update={"climate": foreign}), field_geometry(), DAY, policy(), other, "station")
+    assert "weather.balance_30d_anomaly" not in other.metrics

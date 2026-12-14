@@ -48,7 +48,7 @@ class PublicIndices:
             try:
                 older, older_rejected, older_error, older_empty = self._scan(
                     geometry, today - timedelta(days=MAX_SENTINEL_AGE_DAYS),
-                    recent_start - timedelta(microseconds=1), min_valid_fraction, target=1)
+                    recent_start - timedelta(microseconds=1), min_valid_fraction, target=2)
             except (httpx.HTTPError, ValueError):
                 if not recent:
                     raise

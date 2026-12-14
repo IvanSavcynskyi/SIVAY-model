@@ -193,8 +193,12 @@ def load_rules(root: str | Path = "rules", *, allow_demo: bool = False) -> domai
                     params["weather_multipliers"][name] = interval
             else:
                 params[name] = parameter.value
+    reference_path = Path(root) / "gaez_reference.json"
+    reference = (domain.GaezYieldReference.model_validate_json(reference_path.read_text())
+                 if reference_path.exists() and bundle.manifest.status != "demo" else None)
     return domain.RuleSet(version=bundle.version, catalog=catalog, sowing_windows=windows,
                           rotation=rotation, parameters=domain.RankingParameters.model_validate(params),
+                          gaez_reference=reference,
                           demo=bundle.manifest.status == "demo" or any(
                               record.status == "demo" for record in
                               [*bundle.catalog, *bundle.sowing_windows, *bundle.rotation, *bundle.multipliers, *bundle.oracle]))

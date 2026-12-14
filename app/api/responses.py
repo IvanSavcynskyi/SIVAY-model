@@ -55,7 +55,14 @@ def _economics(value, field_area_ha):
 
 
 def _score_explanation(crop: RankedCrop) -> str:
-    base = f"Придатність GAEZ — {crop.gaez.suitability_index.mid:.1f} зі 100."
+    gaez = crop.gaez
+    if gaez.base_method == "attainable_yield_percentile" and gaez.yield_percentile and gaez.attainable_yield_t_ha:
+        base = (f"Потенціал поля для культури — {gaez.yield_percentile.mid * 100:.0f} зі 100: досяжна "
+                f"врожайність GAEZ {gaez.attainable_yield_t_ha.mid:.1f} т/га сухої маси, вища, ніж на "
+                f"{gaez.yield_percentile.mid * 100:.0f}% ріллі України. Придатність GAEZ — "
+                f"{gaez.suitability_index.mid:.0f} зі 100.")
+    else:
+        base = f"Придатність GAEZ — {gaez.suitability_index.mid:.1f} зі 100."
     personal = crop.personalization
     if not personal:
         reasons = [base]
@@ -175,7 +182,18 @@ def _verdict(result: RecommendationResult, status: str) -> str:
         tied = [crop for crop in result.results if crop.tier == best.tier]
         if len(tied) > 1:
             names = ", ".join(crop.name_uk for crop in tied)
-            return f"Однакова оцінка серед лідерів рейтингу — {names}."
+            verdict = f"Однакова агрономічна оцінка — {names}."
+            priced = [(crop.economics.central_margin, crop.name_uk) for crop in tied
+                      if crop.economics and crop.economics.central_margin is not None]
+            if priced:
+                margin, name = max(priced, key=lambda item: item[0])
+                if margin > 0:
+                    verdict += f" Найвища розрахована маржа серед цих культур — {name}."
+                elif margin == 0:
+                    verdict += " Найвища розрахована маржа дорівнює нулю."
+                else:
+                    verdict += " Для культур із розрахованою маржею вона від’ємна."
+            return verdict
     if status == "limited":
         return f"Перший кандидат для розгляду — {best.name_uk}."
     return f"Найвища позиція в рейтингу — {best.name_uk}."

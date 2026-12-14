@@ -66,6 +66,12 @@ def test_missing_metric_widens_interval_without_improving_ranking_endpoints():
     assert missing.final_score.mid <= known.final_score.mid
     assert missing.final_score.hi == .8
     assert not missing.complete
+    # The centre is the midpoint of the interval: missing data ranks between
+    # no stress and the worst stress, never below observed full stress.
+    severe = calculate([rule()], [assessment(value=-5)])
+    assert missing.final_score.mid == pytest.approx(.8 * (1 - .2 * .5))
+    assert severe.final_score.mid < missing.final_score.mid
+    assert missing.final_score.lo == pytest.approx(severe.final_score.lo)
 
 
 def test_zero_weight_and_not_applicable_rules_are_neutral():
@@ -160,3 +166,69 @@ def test_historical_evidence_weakens_with_time_and_remains_neutral_without_data(
     missing = recommend_personalized(request(), snap, bundle).results[0]
     assert missing.ranking_score.mid == .9
     assert all(item.outcome == "not_applicable" for item in missing.personalization.assessments)
+
+
+def test_margin_orders_equal_public_scores_without_changing_them(monkeypatch):
+    from app.api.responses import recommendation_response
+    from app.domain import EconomicsResult, ScenarioValues
+    from app.ranking.baseline import recommend_baseline
+
+    crops, snap, bundle = synthetic_candidates(4)
+    snap.field_signals.policy = policy()
+    for crop in crops[1:3]:
+        snap.gaez[crop.gaez_code][0].mean_w = 9000
+    margins = {"crop0": -300, "crop1": 500, "crop3": 2000}
+
+    def baseline(req, snap, rules, **kwargs):
+        result = recommend_baseline(req, snap, rules, **kwargs)
+        for crop in result.results:
+            if crop.crop_variant == "crop1":
+                crop.agro_score = Interval(lo=.8, mid=.9, hi=.9)
+            if crop.crop_variant in margins:
+                margin = margins[crop.crop_variant]
+                crop.economics = EconomicsResult(margin_uah_ha=ScenarioValues(low=margin, base=margin, high=margin))
+        return result
+
+    monkeypatch.setattr("app.ranking.personalized.recommend_baseline", baseline)
+    result = recommend_personalized(request(), snap, bundle)
+    assert [(c.crop_variant, c.tier) for c in result.results] == [
+        ("crop1", 1), ("crop0", 1), ("crop2", 1), ("crop3", 2),
+    ]
+    assert [c.ranking_score.mid for c in result.results] == [.9, .9, .9, .87]
+    assert result.results[0].economics.applied_to_rank and not result.results[-1].economics.applied_to_rank
+    assert "Найвища розрахована маржа серед цих культур — Культура 1." in recommendation_response(result).verdict
+
+
+def test_logistic_penalty_is_smooth_monotone_and_keeps_small_residual_for_good_values():
+    from app.ranking.weighted import severity
+    smooth = rule(metric="weather.balance_30d", threshold=-20, full_risk_at=-80, curve="logistic", weight=.15)
+    values = [60, 31, 0, -20, -50, -80, -120]
+    levels = [severity(smooth, value) for value in values]
+    assert levels == sorted(levels) and len(set(levels)) == len(levels)
+    assert levels[3] == pytest.approx(.5) and levels[5] == pytest.approx(.95)
+    assert 0 < levels[1] < .1
+    scores = [calculate([smooth], [assessment(outcome="pass" if v >= -20 else "risk", value=v)], base=1)
+              .final_score.mid for v in values]
+    assert scores == sorted(scores, reverse=True) and scores[1] < 1
+
+
+def test_crop_sensitivity_scales_the_same_stress_differently():
+    smooth = rule(metric="weather.balance_30d", threshold=-20, full_risk_at=-80, curve="logistic",
+                  weight=.15, crop_sensitivity={"maize_grain": 1.25, "soybean": .85})
+    facts = lambda k: PersonalizationAssessment(rule_id="water", source="s", outcome="risk",
+        explanation_uk="x", facts={"value": -40, "crop_sensitivity": k})
+    maize, soy = (calculate([smooth], [facts(k)], base=1).final_score.mid for k in (1.25, .85))
+    assert maize < soy < 1
+    with pytest.raises(ValidationError):
+        rule(curve="logistic", full_risk_at=None)
+    with pytest.raises(ValidationError):
+        rule(crop_sensitivity={"x": 3})
+
+
+def test_default_policy_separates_crops_under_identical_favourable_weather():
+    from app.config import Settings
+    import json
+    configured = PersonalizationPolicy.model_validate(json.loads(Settings().personalization_policy_path.read_text()))
+    balance = next(r for r in configured.rules if r.id == "moisture.atmospheric_balance")
+    assert balance.shape == "logistic"
+    assert balance.crop_sensitivity["maize_grain"] > balance.crop_sensitivity["soybean"]

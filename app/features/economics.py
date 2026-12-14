@@ -7,6 +7,7 @@ are inferred here. FX records need available_at in addition to the rate date.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from statistics import median
 
@@ -157,6 +158,36 @@ def compute_economics(
     return result
 
 
+def _statistic_scope(source: str | None) -> str | None:
+    match = re.search(r"\bUA(?:-\d{2})?\b", source or "")
+    return match.group(0) if match else None
+
+
+def _adjust_to_field(crop, request, snapshot, rules, result):
+    """Scale a regional yield statistic by the field's GAEZ attainable-yield contrast.
+
+    The exponent is the cross-oblast elasticity stored with the GAEZ reference;
+    the field's personalization penalties are ranking indices, not yield losses,
+    and are deliberately not applied here.
+    """
+    from app.ranking.potential import field_yield_factor
+    wsim = ("H" if request.management.input_level == "high" else "L") + (
+        "I" if request.management.irrigation == "irrigated" else "R") + "LM"
+    scope = _statistic_scope(result.yield_t_ha.source)
+    details = field_yield_factor(crop, snapshot, rules.gaez_reference, wsim, scope) if scope else None
+    if details is None:
+        return
+    factor = details["factor"]
+    base = result.yield_t_ha
+    result.yield_t_ha = ScenarioValues(low=base.low * factor, base=base.base * factor, high=base.high * factor,
+                                       source=f"{base.source}; × {factor:.2f} GAEZ поле/{scope}")
+    result.yield_field_factor = details
+    result.benchmark_notes.append(
+        f"Урожайність статистики {scope} скориговано на поле ×{factor:.2f}: досяжна врожайність GAEZ "
+        f"поля {details['field_kg_ha'] / 1000:.1f} т/га проти {details['scope_mean_kg_ha'] / 1000:.1f} т/га "
+        f"в середньому для {scope}, з еластичністю {details['beta']:.2f}.")
+
+
 def _crop_cost(crop_id, request, snapshot):
     explicit = request.economics.costs_per_ha.get(crop_id) if request.economics else None
     if explicit is None and (snapshot.economics_benchmarks or snapshot.agrotender_scenarios):
@@ -241,6 +272,7 @@ def _compute_economics(
         if result.yield_t_ha is None and crop.id in benchmarks.yields:
             result.yield_t_ha = benchmarks.yields[crop.id]
             result.benchmark_notes.append(f"Урожайність — орієнтир за статистикою ({result.yield_t_ha.source}).")
+            _adjust_to_field(crop, request, snapshot, rules, result)
         if benchmark_cost:
             result.costs_uah_ha = cost.value
             result.benchmark_notes.append(f"Виробничі витрати — орієнтир ({benchmark_cost.source}).")

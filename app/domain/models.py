@@ -261,12 +261,52 @@ class RankingParameters(Model):
     robustness_cost_fraction: float | None = Field(default=None, ge=0, lt=1)
 
 
+class GaezRegionStats(Model):
+    mean: float = Field(gt=0)
+    n_cells: int = Field(ge=1)
+    quantiles: list[float] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.quantiles is not None and (len(self.quantiles) != 101 or any(
+                a > b for a, b in zip(self.quantiles, self.quantiles[1:]))):
+            raise ValueError("Quantiles must be 101 non-decreasing values")
+        return self
+
+
+class GaezCropReference(Model):
+    layer_code: str
+    sha256: str
+    regions: dict[str, GaezRegionStats]
+
+
+class YieldElasticity(Model):
+    beta: float = Field(gt=0, le=1.5)
+    n_pairs: int = Field(ge=1)
+    correlation: float
+    method: str
+    source: str
+
+
+class GaezYieldReference(Model):
+    """National distribution of GAEZ attainable yield; a ranking reference, not a forecast."""
+    version: str
+    variable: Literal["RES05-YCX"]
+    wsim: str
+    unit: Literal["kg_dw_ha"]
+    period: str
+    source: str
+    crops: dict[str, GaezCropReference]
+    yield_elasticity: YieldElasticity | None = None
+
+
 class RuleSet(Model):
     version: str
     catalog: list[CropVariant]
     sowing_windows: list[SowingWindow] = Field(default_factory=list)
     rotation: list[RotationRule] = Field(default_factory=list)
     parameters: RankingParameters = Field(default_factory=RankingParameters)
+    gaez_reference: GaezYieldReference | None = Field(default=None, exclude_if=lambda value: value is None)
     demo: bool = False
 
 
@@ -385,6 +425,22 @@ class WeatherFeatures(Model):
     issues: list[str] = Field(default_factory=list)
 
 
+class ClimateNormals(Model):
+    """Smoothed day-of-year means (index 0 = 1 Jan, leap-year calendar) from one provider."""
+    provider: str
+    first_year: int
+    last_year: int
+    precip: list[float] = Field(min_length=366, max_length=366)
+    et0: list[float] = Field(min_length=366, max_length=366)
+    available_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def physical(self):
+        if self.last_year < self.first_year or any(v < 0 for v in [*self.precip, *self.et0]):
+            raise ValueError("Invalid climate normals")
+        return self
+
+
 class FieldWeatherInput(Model):
     """Daily point export, in Celsius, mm/day and volumetric m³/m³."""
     latitude: float = Field(ge=-90, le=90)
@@ -392,6 +448,7 @@ class FieldWeatherInput(Model):
     resolution_m: float | None = Field(default=None, gt=0)
     max_distance_km: float = Field(default=25, gt=0, le=100)
     records: list[WeatherRecord] = Field(max_length=20000)
+    climate: ClimateNormals | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def physical_values(self):
@@ -446,27 +503,46 @@ class PersonalizationRule(Model):
     crops: list[str] = Field(min_length=1)
     metric: Literal["NDVI.mean", "NDMI.mean", "NDVI.delta", "NDMI.delta",
                     "weather.precip_7d", "weather.precip_30d", "weather.balance_30d",
+                    "weather.balance_30d_anomaly", "weather.balance_season_anomaly",
                     "weather.soil_moisture", "weather.tmin_7d", "weather.tmax_7d",
                     "forecast.tmin_7d", "forecast.tmax_7d", "forecast.precip_7d"]
     operator: Literal["lt", "gt"]
     threshold: float
     priority: Literal[1, 2, 3] = 1
     horizon_days: int = Field(default=14, ge=0, le=30)
-    historical_horizon_days: int | None = Field(default=None, ge=1, le=120,
+    historical_horizon_days: int | None = Field(default=None, ge=1, le=240,
                                                exclude_if=lambda value: value is None)
     explanation_uk: str = Field(min_length=1)
     source: str = Field(min_length=1)
     weight: float = Field(default=0.15, ge=0, le=1)
     full_risk_at: float | None = None
+    # step: binary; linear: ramp threshold -> full_risk_at; logistic: smooth
+    # S-curve with severity 0.5 at threshold and 0.95 at full_risk_at, so
+    # favourable values still keep a small, decreasing residual penalty.
+    curve: Literal["step", "linear", "logistic"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Relative crop sensitivity multiplier on weight (crop id or parent crop).
+    crop_sensitivity: dict[str, float] = Field(default_factory=dict, exclude_if=lambda value: not value)
     group: Literal["moisture", "temperature", "vegetation"] | None = None
     requires_vegetation: bool = False
     vegetation_threshold: float = Field(default=0.3, ge=-1, le=1)
 
+    @property
+    def shape(self) -> str:
+        return self.curve or ("step" if self.full_risk_at is None else "linear")
+
     @model_validator(mode="after")
     def valid_ramp(self):
+        if self.curve in {"linear", "logistic"} and self.full_risk_at is None:
+            raise ValueError("linear and logistic curves require full_risk_at")
+        if any(not 0 <= value <= 2 for value in self.crop_sensitivity.values()):
+            raise ValueError("Crop sensitivity must be within 0..2")
         if self.historical_horizon_days is not None:
-            if self.metric not in {"weather.balance_30d", "NDVI.delta", "NDMI.delta"}:
+            if self.metric not in {"weather.balance_30d", "weather.balance_30d_anomaly",
+                                   "weather.balance_season_anomaly", "NDVI.delta", "NDMI.delta", "NDMI.mean"}:
                 raise ValueError("Historical adjustments require observed water balance or vegetation change")
+            # Only the accumulated seasonal balance carries soil-water memory past 120 days.
+            if self.historical_horizon_days > 120 and self.metric != "weather.balance_season_anomaly":
+                raise ValueError("Historical horizons above 120 days apply only to the seasonal balance")
             if self.historical_horizon_days <= self.horizon_days:
                 raise ValueError("Historical horizon must exceed the near-sowing horizon")
         if self.full_risk_at is not None:
@@ -668,6 +744,11 @@ class EconomicsResult(Model):
     margin_uah_ha: ScenarioValues | None = None
     issues: list[str] = Field(default_factory=list)
     transformations: list[str] = Field(default_factory=list)
+    yield_field_factor: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def central_margin(self) -> float | None:
+        return self.margin_uah_ha.base if self.margin_uah_ha is not None else None
 
 
 class SourceError(Model):
@@ -773,6 +854,12 @@ class GaezResult(Model):
     coverage_valid: float
     resolution_deg: float
     field_to_cell_ratio: float
+    # Base of the agronomic score: the GAEZ suitability index saturates at 100
+    # on good land, so the attainable-yield percentile is used when available.
+    base_method: Literal["suitability_index", "attainable_yield_percentile"] = "suitability_index"
+    attainable_yield_t_ha: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
+    yield_percentile: Interval | None = Field(default=None, exclude_if=lambda value: value is None)
+    yield_layer: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CandidateEvaluation(Model):

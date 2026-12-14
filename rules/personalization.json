@@ -1,28 +1,81 @@
 {
-  "version": "field-policy-2.1.0",
+  "version": "field-policy-2.3.0",
   "status": "experimental",
   "source": "SIVAY research policy; not regionally calibrated. Sunflower return interval: University of Minnesota, Risk Management Guide for Organic Producers, Alternative Crops, https://organicriskmanagement.umn.edu/sites/organicriskmanagement.umn.edu/files/2021-02/alternative_crops.pdf",
   "avoid_same_crop_predecessor": true,
-  "min_return_years": {"sunflower": 4},
+  "min_return_years": {
+    "sunflower": 4
+  },
   "rules": [
     {
       "id": "moisture.atmospheric_balance",
-      "crops": ["*"],
-      "metric": "weather.balance_30d",
+      "crops": [
+        "*"
+      ],
+      "metric": "weather.balance_30d_anomaly",
       "operator": "lt",
-      "threshold": 0,
-      "full_risk_at": -60,
+      "threshold": -25,
+      "full_risk_at": -70,
       "weight": 0.15,
       "group": "moisture",
       "priority": 1,
       "horizon_days": 14,
       "historical_horizon_days": 120,
-      "source": "Experimental engineering proxy P-ET0; -60 mm ramp and 0.15 cap are initial uncalibrated policy parameters, not crop yield losses. ET0 context: https://www.fao.org/4/s2022e/s2022e07.htm",
-      "explanation_uk": "Опади за 30 діб нижчі за еталонну випаровуваність; застосовано обмежену поправку до умов близького посіву. Це не повна оцінка запасів води в ґрунті."
+      "source": "Experimental: 30-day P−ET0 minus the local day-of-year normal from the same provider (Open-Meteo ECMWF IFS, 2017 onward, ±15-day smoothing). Logistic curve (50% at −25 mm, 95% at −70 mm) and 0.15 cap are uncalibrated policy parameters, not yield losses. ET0: https://www.fao.org/4/s2022e/s2022e07.htm. Crop sensitivity = FAO seasonal yield response factor Ky (Doorenbos & Kassam, FAO Irrigation and Drainage Paper 33; reproduced in FAO Paper 66, https://www.fao.org/4/i2800e/i2800e.pdf): maize 1.25, spring wheat 1.15, winter wheat 1.05, peas 1.15, sugar beet 1.0, sunflower 0.95, soybean 0.85. Barley, oat, rye and rapeseed values are SIVAY assumptions pending calibration.",
+      "explanation_uk": "За 30 діб опади мінус випаровуваність помітно нижчі за багаторічну норму для цих дат; поправка плавно зростає з дефіцитом і враховує чутливість культури до нестачі води.",
+      "curve": "logistic",
+      "crop_sensitivity": {
+        "maize_grain": 1.25,
+        "wheat_spring": 1.15,
+        "wheat_winter": 1.05,
+        "sunflower": 0.95,
+        "soybean": 0.85,
+        "sugar_beet": 1.0,
+        "pea_dry": 1.15,
+        "barley_spring": 1.0,
+        "barley_winter": 0.95,
+        "oat": 1.05,
+        "rye_winter": 0.9,
+        "rapeseed_winter": 1.0
+      }
+    },
+    {
+      "id": "moisture.season_balance",
+      "crops": [
+        "*"
+      ],
+      "metric": "weather.balance_season_anomaly",
+      "operator": "lt",
+      "threshold": -40,
+      "full_risk_at": -120,
+      "curve": "logistic",
+      "weight": 0.15,
+      "crop_sensitivity": {
+        "maize_grain": 1.25,
+        "wheat_spring": 1.15,
+        "wheat_winter": 1.05,
+        "sunflower": 0.95,
+        "soybean": 0.85,
+        "sugar_beet": 1.0,
+        "pea_dry": 1.15,
+        "barley_spring": 1.0,
+        "barley_winter": 0.95,
+        "oat": 1.05,
+        "rye_winter": 0.9,
+        "rapeseed_winter": 1.0
+      },
+      "group": "moisture",
+      "priority": 1,
+      "horizon_days": 14,
+      "historical_horizon_days": 210,
+      "source": "Experimental: P−ET0 accumulated since 1 October minus the normal for the same days (soil-water recharge proxy through autumn and winter). Logistic 50% at −40 mm, 95% at −120 mm; 210-day memory and weights are uncalibrated. Soil moisture memory: https://www.nature.com/articles/s41467-019-08403-x. Crop sensitivity = FAO seasonal yield response factor Ky (Doorenbos & Kassam, FAO Irrigation and Drainage Paper 33; reproduced in FAO Paper 66, https://www.fao.org/4/i2800e/i2800e.pdf): maize 1.25, spring wheat 1.15, winter wheat 1.05, peas 1.15, sugar beet 1.0, sunflower 0.95, soybean 0.85. Barley, oat, rye and rapeseed values are SIVAY assumptions pending calibration.",
+      "explanation_uk": "Від початку гідрологічного року (1 жовтня) накопичений баланс опадів і випаровуваності нижчий за норму; це послаблює запаси вологи до посіву."
     },
     {
       "id": "temperature.maize_frost",
-      "crops": ["maize_grain"],
+      "crops": [
+        "maize_grain"
+      ],
       "metric": "forecast.tmin_7d",
       "operator": "lt",
       "threshold": 0,
@@ -35,29 +88,80 @@
       "explanation_uk": "У найближчому прогнозі є від'ємна температура; враховано чутливість кукурудзи до заморозків."
     },
     {
-      "id": "moisture.ndmi_decline",
-      "crops": ["*"],
-      "metric": "NDMI.delta",
+      "id": "moisture.ndmi_level",
+      "crops": [
+        "*"
+      ],
+      "metric": "NDMI.mean",
       "operator": "lt",
       "threshold": -0.05,
-      "full_risk_at": -0.15,
-      "weight": 0.10,
+      "full_risk_at": -0.25,
+      "curve": "logistic",
+      "weight": 0.08,
+      "crop_sensitivity": {
+        "maize_grain": 1.25,
+        "wheat_spring": 1.15,
+        "wheat_winter": 1.05,
+        "sunflower": 0.95,
+        "soybean": 0.85,
+        "sugar_beet": 1.0,
+        "pea_dry": 1.15,
+        "barley_spring": 1.0,
+        "barley_winter": 0.95,
+        "oat": 1.05,
+        "rye_winter": 0.9,
+        "rapeseed_winter": 1.0
+      },
+      "group": "moisture",
+      "priority": 1,
+      "horizon_days": 14,
+      "historical_horizon_days": 90,
+      "source": "Experimental field-condition heuristic: low NDMI indicates dry canopy or dry surface; over bare soil it is a weak surface signal, not root-zone moisture. Logistic 50% at -0.05, 95% at -0.25, 0.08 cap; uncalibrated. https://www.usgs.gov/landsat-missions/normalized-difference-moisture-index. Crop sensitivity = FAO seasonal yield response factor Ky (Doorenbos & Kassam, FAO Irrigation and Drainage Paper 33; reproduced in FAO Paper 66, https://www.fao.org/4/i2800e/i2800e.pdf): maize 1.25, spring wheat 1.15, winter wheat 1.05, peas 1.15, sugar beet 1.0, sunflower 0.95, soybean 0.85. Barley, oat, rye and rapeseed values are SIVAY assumptions pending calibration.",
+      "explanation_uk": "NDMI поля низький; це слабкий сигнал сухості рослинності або поверхні, поправка плавно зростає зі зниженням індексу."
+    },
+    {
+      "id": "moisture.ndmi_decline",
+      "crops": [
+        "*"
+      ],
+      "metric": "NDMI.delta",
+      "operator": "lt",
+      "threshold": -0.08,
+      "full_risk_at": -0.2,
+      "weight": 0.1,
       "group": "moisture",
       "priority": 1,
       "horizon_days": 14,
       "historical_horizon_days": 90,
       "requires_vegetation": true,
       "vegetation_threshold": 0.3,
-      "source": "Experimental field-condition heuristic; NDVI gate, change thresholds and weight require local calibration. NDMI measures vegetation water content: https://www.usgs.gov/landsat-missions/normalized-difference-moisture-index",
-      "explanation_uk": "За наявності рослинного покриву NDMI знизився; це слабкий додатковий сигнал стану поля, а не прямий вимір вологості ґрунту."
+      "source": "Experimental field-condition heuristic; NDVI gate, change thresholds and weight require local calibration. NDMI measures vegetation water content: https://www.usgs.gov/landsat-missions/normalized-difference-moisture-index Logistic curve 50% at -0.08, 95% at -0.20. Crop sensitivity = FAO seasonal yield response factor Ky (Doorenbos & Kassam, FAO Irrigation and Drainage Paper 33; reproduced in FAO Paper 66, https://www.fao.org/4/i2800e/i2800e.pdf): maize 1.25, spring wheat 1.15, winter wheat 1.05, peas 1.15, sugar beet 1.0, sunflower 0.95, soybean 0.85. Barley, oat, rye and rapeseed values are SIVAY assumptions pending calibration.",
+      "explanation_uk": "За наявності рослинного покриву NDMI знизився; це слабкий додатковий сигнал стану поля, а не прямий вимір вологості ґрунту.",
+      "curve": "logistic",
+      "crop_sensitivity": {
+        "maize_grain": 1.25,
+        "wheat_spring": 1.15,
+        "wheat_winter": 1.05,
+        "sunflower": 0.95,
+        "soybean": 0.85,
+        "sugar_beet": 1.0,
+        "pea_dry": 1.15,
+        "barley_spring": 1.0,
+        "barley_winter": 0.95,
+        "oat": 1.05,
+        "rye_winter": 0.9,
+        "rapeseed_winter": 1.0
+      }
     },
     {
       "id": "vegetation.ndvi_decline",
-      "crops": ["*"],
+      "crops": [
+        "*"
+      ],
       "metric": "NDVI.delta",
       "operator": "lt",
-      "threshold": -0.10,
-      "full_risk_at": -0.30,
+      "threshold": -0.15,
+      "full_risk_at": -0.35,
       "weight": 0.05,
       "group": "vegetation",
       "priority": 1,
@@ -65,8 +169,23 @@
       "historical_horizon_days": 90,
       "requires_vegetation": true,
       "vegetation_threshold": 0.3,
-      "source": "SIVAY experimental field-condition heuristic; decline may reflect harvest or phenology. This bounded 0.05 adjustment is not a validated crop-specific response.",
-      "explanation_uk": "NDVI знизився за наявності рослинного покриву; застосовано малу поправку з урахуванням можливого впливу фази розвитку або збирання."
+      "source": "SIVAY experimental field-condition heuristic; decline may reflect harvest or phenology. This bounded 0.05 adjustment is not a validated crop-specific response. Logistic curve 50% at -0.15, 95% at -0.35; crop sensitivity is half the deviation of FAO Ky from 1.",
+      "explanation_uk": "NDVI знизився за наявності рослинного покриву; застосовано малу поправку з урахуванням можливого впливу фази розвитку або збирання.",
+      "curve": "logistic",
+      "crop_sensitivity": {
+        "maize_grain": 1.125,
+        "wheat_spring": 1.075,
+        "wheat_winter": 1.025,
+        "sunflower": 0.975,
+        "soybean": 0.925,
+        "sugar_beet": 1.0,
+        "pea_dry": 1.075,
+        "barley_spring": 1.0,
+        "barley_winter": 0.975,
+        "oat": 1.025,
+        "rye_winter": 0.95,
+        "rapeseed_winter": 1.0
+      }
     }
   ],
   "min_valid_fraction": 0.8,

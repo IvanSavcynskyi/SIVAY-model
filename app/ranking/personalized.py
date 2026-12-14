@@ -1,4 +1,5 @@
 """Personalized risk ordering over real GAEZ, without invented yield multipliers."""
+from itertools import groupby
 from statistics import median
 
 from app.canonical import digest
@@ -8,7 +9,7 @@ from app.ranking.baseline import recommend_baseline
 from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
-ALGORITHM_VERSION = "personalized-2.2.0"
+ALGORITHM_VERSION = "personalized-2.4.0"
 ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
 
 
@@ -21,6 +22,13 @@ def _assessment(identifier, source, outcome, priority, text, **facts):
     return PersonalizationAssessment(rule_id=identifier, source=source, outcome=outcome,
         priority=priority if outcome in {"risk", "unknown"} else 0,
         explanation_uk=text, facts=facts)
+
+
+def _margin_order(candidate):
+    margin = candidate.economics.central_margin if candidate.economics else None
+    if margin is None:
+        return (1, 0)
+    return (0, -margin)
 
 
 def _rotation(crop, req, snap, policy):
@@ -73,7 +81,12 @@ def _rule(rule, crop, req, snap, plan):
         return None
     facts = {"metric": rule.metric, "operator": rule.operator, "threshold": rule.threshold,
              "horizon_days": rule.horizon_days, "weight": rule.weight, "full_risk_at": rule.full_risk_at,
-             "sowing_date": plan.when.isoformat(), "sowing_date_source": plan.source}
+             "sowing_date": plan.when.isoformat(), "sowing_date_source": plan.source,
+             "curve": rule.shape}
+    sensitivity = rule.crop_sensitivity.get(crop.id, rule.crop_sensitivity.get(
+        parent(crop.id), rule.crop_sensitivity.get("*", 1)))
+    if sensitivity != 1:
+        facts["crop_sensitivity"] = sensitivity
     if not plan.year_matches:
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Дата посіву не відповідає цільовому сезону цієї культури; уточніть план посіву.", **facts)
@@ -113,13 +126,20 @@ def _rule(rule, crop, req, snap, plan):
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Для правила немає свіжих даних достатньої якості; пропуск не вважається сприятливими умовами.", **facts)
     risk = value < rule.threshold if rule.operator == "lt" else value > rule.threshold
+    residual = rule.shape == "logistic"
     if facts.get("historical"):
+        index = rule.metric.split('.')[0]
         text = ("Історичний дефіцит атмосферного зволоження." if metric.startswith("weather.")
-                else f"Зафіксовано історичне зниження {rule.metric.split('.')[0]} за наявності рослинності.")
+                else f"Історично низький {index}." if rule.metric.endswith(".mean")
+                else f"Зафіксовано історичне зниження {index} за наявності рослинності.")
+        calm = ("Історичний показник сприятливий; застосовано лише малу залишкову поправку."
+                if residual else "Історичний показник не вказує на ризик за цим правилом.")
         return _assessment(rule.id, rule.source, "risk" if risk else "pass", rule.priority,
-                           text if risk else "Історичний показник не вказує на ризик за цим правилом.", **facts)
+                           text if risk else calm, **facts)
+    calm = ("Умови сприятливі; поправка мала й зменшується з покращенням показника."
+            if residual else f"Умова ризику «{rule.id}» не спрацювала.")
     return _assessment(rule.id, rule.source, "risk" if risk else "pass", rule.priority,
-        rule.explanation_uk if risk else f"Умова ризику «{rule.id}» не спрацювала.", **facts)
+        rule.explanation_uk if risk else calm, **facts)
 
 
 def recommend_personalized(req, snap, rules):
@@ -162,23 +182,31 @@ def recommend_personalized(req, snap, rules):
             rank_median=None, label="unavailable", main_driver="personalization_not_calibrated")
         candidate.data_quality.issues += ["PERSONALIZATION_NOT_FIELD_VALIDATED", *snap.field_signals.issues]
         candidates.append(candidate)
-    def order(candidate):
+    def agronomic_order(candidate):
         assessments = [a for a in candidate.personalization.assessments if a.rule_id.startswith("rotation.")]
+        # Smooth penalties rarely tie exactly; scores equal at the displayed
+        # precision (whole points of 100) share a group ordered by margin.
         return (max((a.priority for a in assessments), default=0),
                 sum(a.outcome in {"risk", "unknown"} for a in assessments),
-                -candidate.ranking_score.lo, -candidate.ranking_score.mid, candidate.crop_variant)
-    candidates.sort(key=order)
+                -round(candidate.ranking_score.mid * 100))
+
+    candidates.sort(key=lambda c: (*agronomic_order(c), *_margin_order(c),
+                                   -c.ranking_score.mid, -c.ranking_score.lo, c.crop_variant))
+    for tier, (_, members) in enumerate(groupby(candidates, key=agronomic_order), 1):
+        group = list(members)
+        margin_breaks_tie = len({_margin_order(candidate) for candidate in group}) > 1
+        for candidate in group:
+            candidate.tier = tier
+            if candidate.economics and candidate.economics.central_margin is not None:
+                candidate.economics.applied_to_rank = margin_breaks_tie
     endpoint_ranks = []
     for endpoint in ("lo", "mid", "hi"):
-        ordered = sorted(candidates, key=lambda c: (*order(c)[:2], -getattr(c.ranking_score, endpoint),
-                                                   -c.ranking_score.mid, c.crop_variant))
+        ordered = sorted(candidates, key=lambda c: (*agronomic_order(c)[:2],
+            -getattr(c.ranking_score, endpoint), -c.ranking_score.mid, *_margin_order(c),
+            -c.ranking_score.lo, c.crop_variant))
         endpoint_ranks.append({c.crop_variant: rank for rank, c in enumerate(ordered, 1)})
-    previous, tier = None, 0
     for rank, candidate in enumerate(candidates[:req.options.max_results], 1):
-        key = order(candidate)[:-1]
-        if key != previous:
-            previous, tier = key, tier + 1
-        candidate.rank, candidate.tier = rank, tier
+        candidate.rank = rank
         positions = [ranks[candidate.crop_variant] for ranks in endpoint_ranks]
         candidate.stability = StabilityResult(p_top5=sum(p <= 5 for p in positions) / 3,
             rank_range=(min(positions), max(positions)), rank_median=median(positions),

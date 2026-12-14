@@ -15,6 +15,7 @@ from app.domain import (
     RotationResult, RuleSet, StabilityResult, TraceEvent, WeatherResult, as_of_cutoff,
 )
 from app.features.economics import compute_economics
+from app.ranking.potential import attainable_potential
 from app.ranking.sowing import SowingPlan
 
 ALGORITHM_VERSION = "gaez-baseline-1.0.0"
@@ -95,19 +96,27 @@ def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
                 continue
             scx = [v for v in layers if v.variable.removeprefix("RES05-") == "SCX"]
             shares = scx[0].class_shares if scx else None
-            evaluations.append((crop, layer, score, shares, fallback))
+            suitability = score
+            # Suitability stays the gate; attainable yield resolves saturated land.
+            potential = None if fallback else attainable_potential(crop, layers, rules.gaez_reference, wsim)
+            if potential is not None:
+                score = potential[0]
+            evaluations.append((crop, layer, score, shares, fallback, suitability, potential))
     ordered = sorted(evaluations, key=lambda e: (-e[2].lo, -e[2].mid, e[0].id))
     results = []
     tier, leader_lo = 0, None
     grid = ["lower", "central", "upper"]
     scenario_ranks = [{entry[0].id: i for i, entry in enumerate(sorted(evaluations,
         key=lambda e: (-getattr(e[2], key), -e[2].mid, e[0].id)), 1)} for key in ("lo", "mid", "hi")]
-    for rank, (crop, layer, score, shares, fallback) in enumerate(ordered[:req.options.max_results], 1):
+    for rank, (crop, layer, score, shares, fallback, suitability, potential) in enumerate(ordered[:req.options.max_results], 1):
         if leader_lo is None or score.hi < leader_lo:
             tier += 1
             leader_lo = score.lo
         ref = event("BASELINE_GAEZ", crop.id, score=score.model_dump(), wsim=wsim,
                     layer=layer.layer_code, source_sha256=layer.source_sha256,
+                    base_method="attainable_yield_percentile" if potential else "suitability_index",
+                    yield_layer=potential[2].layer_code if potential else None,
+                    suitability=suitability.model_dump(),
                     fallback=fallback, coverage_valid=layer.coverage_valid,
                     disabled=["rotation", "sowing_windows", "weather_score", "economic_rank"])
         positions = [ranks[crop.id] for ranks in scenario_ranks]
@@ -134,14 +143,21 @@ def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
             tier=tier, status="conditional", agro_score=score,
             gaez=GaezResult(layer=layer.layer_code, crop_code=crop.gaez_code, match=crop.gaez_match,
                 scenario={"period": layer.period, "clim": layer.clim, "ssp": layer.ssp, "wsim": layer.wsim},
-                suitability_index=Interval(**{key: getattr(score, key) * 100 for key in ("lo", "mid", "hi")}),
+                suitability_index=Interval(**{key: getattr(suitability, key) * 100 for key in ("lo", "mid", "hi")}),
                 class_shares=shares, coverage_valid=layer.coverage_valid,
-                resolution_deg=layer.native_res_deg, field_to_cell_ratio=layer.field_to_cell_ratio),
+                resolution_deg=layer.native_res_deg, field_to_cell_ratio=layer.field_to_cell_ratio,
+                **({"base_method": "attainable_yield_percentile", "yield_percentile": potential[0],
+                    "attainable_yield_t_ha": potential[1], "yield_layer": potential[2].layer_code}
+                   if potential else {})),
             rotation=RotationResult(multiplier=Interval(lo=1, mid=1, hi=1)),
             weather=WeatherResult(multiplier=Interval(lo=1, mid=1, hi=1), signal="disabled"),
             satellite=snap.satellite, economics=economics, stability=stability,
             data_quality=DataQualitySummary(level="medium", issues=issues), assumptions=assumptions,
-            reasons=[Explanation(text=f"Придатність GAEZ: {score.mid * 100:.1f} зі 100 за середнім кліматом 2001–2020.", trace_event_id=ref)],
+            reasons=[Explanation(text=(
+                f"Досяжна врожайність GAEZ — {potential[1].mid:.1f} т/га сухої маси; вища, ніж на "
+                f"{potential[0].mid * 100:.0f}% ріллі України для цієї культури (клімат 2001–2020)."
+                if potential else
+                f"Придатність GAEZ: {score.mid * 100:.1f} зі 100 за середнім кліматом 2001–2020."), trace_event_id=ref)],
             limitations=[Explanation(text="Умовний потенціал: посівне вікно та сівозміну не перевірено.", trace_event_id=ref)]))
     mode = "LIMITED" if results else "ABSTAIN"
     inputs = []
@@ -150,6 +166,7 @@ def recommend_baseline(req: RecommendationRequest, snap: FieldFeatureSnapshot,
     event("BASELINE_POLICY", mode=mode, profile="gaez_baseline", scope="UA",
           conditional_limit="up_to_5_potential_candidates", expert_review=False)
     used = {entry[1].layer_code: entry[1] for entry in evaluations}
+    used.update({entry[6][2].layer_code: entry[6][2] for entry in evaluations if entry[6]})
     provenance = Provenance(algorithm_version=ALGORITHM_VERSION, rules_version=rules.version,
         snapshot_id=snap.snapshot_id,
         gaez_layers=[{"code": code, "sha256": layer.source_sha256, "source_url": layer.source_url}

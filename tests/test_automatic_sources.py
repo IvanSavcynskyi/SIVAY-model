@@ -23,8 +23,17 @@ def test_public_weather_uses_pinned_run_and_retrieval_availability():
     calls = []
     def respond(req):
         calls.append(req)
+        if "archive" in req.url.host and req.url.params["start_date"] == "2017-01-01":
+            # Climate normals: complete hydrological years before 1 October 2025.
+            assert req.url.params["end_date"] == "2025-09-30"
+            days = [datetime(2017, 1, 1) + timedelta(days=i) for i in range(3195)]
+            times = [d.date().isoformat() for d in days]
+            return httpx.Response(200, json={"daily": {"time": times, "precipitation_sum": [1.5]*len(times),
+                                                       "et0_fao_evapotranspiration": [2]*len(times)}})
         if "archive" in req.url.host:
             assert req.url.params["models"] == "ecmwf_ifs"
+            # History reaches back to the start of the hydrological year.
+            assert req.url.params["start_date"] == "2025-10-01"
             times = [(DAY-timedelta(days=i)).isoformat() for i in range(35, 1, -1)]
         else:
             assert req.url.params["run"] == "2026-09-01T00:00"
@@ -34,7 +43,10 @@ def test_public_weather_uses_pinned_run_and_retrieval_availability():
             "time": times, "temperature_2m_min": [5]*len(times), "temperature_2m_max": [20]*len(times),
             "precipitation_sum": [1]*len(times), "et0_fao_evapotranspiration": [2]*len(times)}})
     data = PublicWeather(httpx.MockTransport(respond), clock=lambda: NOW).collect(field_geometry())
-    assert len(calls) == 2
+    assert len(calls) == 3
+    climate = data["weather"]["climate"]
+    assert climate["first_year"] == 2017 and climate["last_year"] == 2025
+    assert climate["precip"][100] == pytest.approx(1.5) and climate["et0"][100] == pytest.approx(2)
     rows = data["weather"]["records"]
     assert {row["kind"] for row in rows} == {"reanalysis", "forecast"}
     assert all(datetime.fromisoformat(row["available_at"].replace("Z", "+00:00")) == NOW for row in rows)
@@ -142,15 +154,19 @@ def test_sentinel_uses_first_qualified_scene_within_one_season(monkeypatch):
     monkeypatch.setattr(sentinel, "image_indices", make_indices)
     collector = PublicIndices(httpx.MockTransport(respond), clock=lambda: NOW)
     data = collector.collect(geom, min_valid_fraction=.82)
-    assert read == [5, 40]
+    # The fallback looks for a second qualified date so a change can be measured.
+    assert read == [5, 40, 90]
     assert data["images"][0]["stac_item_id"] == "40" and data["images"][0]["seasonal_fallback"]
+    assert [image["stac_item_id"] for image in data["images"]][:2] == ["40", "90"]
     assert searched[1].startswith("2026-06-03T00:00:00+00:00/")
     signals = FieldSignals()
     build_index_signals([(SatelliteSeries.model_validate(row), "auto") for row in data["indices"]],
                         DAY, policy(min_valid_fraction=.82), signals)
     assert signals.indices["NDVI"]["age_days"] == 40
-    assert len(signals.indices["NDVI"]["observations"]) == 1
-    assert not signals.indices["NDVI"]["usable_for_ranking"] and not signals.metrics
+    assert len(signals.indices["NDVI"]["observations"]) == 2
+    assert not signals.indices["NDVI"]["usable_for_ranking"]
+    # Only the weak historical level remains; dates 50 days apart are no trend.
+    assert set(signals.metrics) == {"history.NDVI.mean", "history.NDMI.mean"}
 
     searched.clear()
     read.clear()

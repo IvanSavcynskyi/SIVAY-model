@@ -9,6 +9,7 @@ from pyproj import Geod
 from app.adapters.satellite import filter_observations
 from app.adapters.weather import available_records
 from app.domain import FieldSignals, PersonalizationPolicy, as_of_cutoff
+from app.features.climate import hydrological_year_start, normal_balance
 
 
 def build_index_signals(entries, as_of, policy: PersonalizationPolicy, signals: FieldSignals):
@@ -63,6 +64,13 @@ def build_index_signals(entries, as_of, policy: PersonalizationPolicy, signals: 
                       if entry[2].sensor == series.sensor
                       and entry[2].processing_version == series.processing_version
                       and entry[2].native_resolution_m == series.native_resolution_m]
+        if age <= 90:
+            # Latest level for weak, time-decayed historical adjustments only.
+            metric = f"history.{index}.mean"
+            signals.metrics[metric] = row["mean"]
+            signals.metric_dates[metric] = row["date"]
+            signals.metric_sources[metric] = [source]
+            signals.source_availability[source] = row["available_at"]
         historical = [entry for entry in comparable if
                       (as_of - entry[0]["date"]).days <= 90 and (row["date"] - entry[0]["date"]).days <= 30]
         if historical:
@@ -138,7 +146,25 @@ def build_local_weather(data, geometry, as_of, policy, signals, source):
         precip = [days.get(end - timedelta(days=i), {}).get("precip") for i in range(30)]
         et0 = [days.get(end - timedelta(days=i), {}).get("et0") for i in range(30)]
         if all(_physical("precip", p) and _physical("et0", e) for p, e in zip(precip, et0)):
-            _metric(signals, "weather.balance_30d", sum(precip) - sum(et0), end, source)
+            balance = sum(precip) - sum(et0)
+            _metric(signals, "weather.balance_30d", balance, end, source)
+            climate = data.climate
+            # Normals must predate the analysis and come from the same provider.
+            if (climate and climate.provider.split(":")[:2] == provider.split(":")[:2]
+                    and climate.available_at <= limit):
+                normal = normal_balance(climate, end - timedelta(days=29), end)
+                _metric(signals, "weather.balance_30d_anomaly", balance - normal, end, source)
+                start = hydrological_year_start(end)
+                span = (end - start).days + 1
+                season = [days.get(start + timedelta(days=i), {}) for i in range(span)]
+                if span >= 30 and all(_physical("precip", d.get("precip")) and _physical("et0", d.get("et0"))
+                                      for d in season):
+                    accumulated = sum(d["precip"] - d["et0"] for d in season)
+                    _metric(signals, "weather.balance_season", accumulated, end, source)
+                    _metric(signals, "weather.balance_season_anomaly",
+                            accumulated - normal_balance(climate, start, end), end, source)
+                signals.weather.update(climate_years=f"{climate.first_year}–{climate.last_year}",
+                                       climate_provider=climate.provider)
     forecasts = [r for r in records if r.kind == "forecast" and r.valid_time > limit
                  and r.valid_time.date() <= as_of + timedelta(days=7)]
     if forecasts:
