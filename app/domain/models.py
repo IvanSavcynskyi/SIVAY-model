@@ -300,6 +300,34 @@ class GaezYieldReference(Model):
     yield_elasticity: YieldElasticity | None = None
 
 
+class SeasonalPriceCrop(Model):
+    commodities: list[str]
+    months_observed: int
+    years: list[int]
+    index: list[float] | None = None
+    harvest_months: list[int]
+    log_sd_6_10m: float | None = None
+
+    @model_validator(mode="after")
+    def valid_index(self):
+        if self.index is not None and (len(self.index) != 12 or any(not .5 <= v <= 1.5 for v in self.index)):
+            raise ValueError("Seasonal index needs 12 values in 0.5..1.5")
+        if any(not 1 <= m <= 12 for m in self.harvest_months):
+            raise ValueError("Harvest months must be 1..12")
+        return self
+
+
+class PriceSeasonality(Model):
+    """Typical within-year price pattern; converts a dated quote to harvest time, not a forecast."""
+    version: str
+    source: str
+    method: str
+    data_through: date
+    generated_at: AwareDatetime
+    harvest_months: dict[str, list[int]]
+    crops: dict[str, SeasonalPriceCrop]
+
+
 class RuleSet(Model):
     version: str
     catalog: list[CropVariant]
@@ -307,6 +335,7 @@ class RuleSet(Model):
     rotation: list[RotationRule] = Field(default_factory=list)
     parameters: RankingParameters = Field(default_factory=RankingParameters)
     gaez_reference: GaezYieldReference | None = Field(default=None, exclude_if=lambda value: value is None)
+    price_seasonality: PriceSeasonality | None = Field(default=None, exclude_if=lambda value: value is None)
     demo: bool = False
 
 
@@ -504,6 +533,7 @@ class PersonalizationRule(Model):
     metric: Literal["NDVI.mean", "NDMI.mean", "NDVI.delta", "NDMI.delta",
                     "weather.precip_7d", "weather.precip_30d", "weather.balance_30d",
                     "weather.balance_30d_anomaly", "weather.balance_season_anomaly",
+                    "soil.ph", "field.productivity",
                     "weather.soil_moisture", "weather.tmin_7d", "weather.tmax_7d",
                     "forecast.tmin_7d", "forecast.tmax_7d", "forecast.precip_7d"]
     operator: Literal["lt", "gt"]
@@ -522,13 +552,22 @@ class PersonalizationRule(Model):
     curve: Literal["step", "linear", "logistic"] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Relative crop sensitivity multiplier on weight (crop id or parent crop).
     crop_sensitivity: dict[str, float] = Field(default_factory=dict, exclude_if=lambda value: not value)
-    group: Literal["moisture", "temperature", "vegetation"] | None = None
+    group: Literal["moisture", "temperature", "vegetation", "soil", "productivity"] | None = None
+    # Static properties of the field (soil, multi-year productivity) apply
+    # regardless of the sowing date and carry no time decay.
+    static: bool = False
     requires_vegetation: bool = False
     vegetation_threshold: float = Field(default=0.3, ge=-1, le=1)
 
     @property
     def shape(self) -> str:
         return self.curve or ("step" if self.full_risk_at is None else "linear")
+
+    @model_validator(mode="after")
+    def valid_static(self):
+        if self.static != (self.metric in {"soil.ph", "field.productivity"}):
+            raise ValueError("Only soil.ph and field.productivity rules are static, and they must be")
+        return self
 
     @model_validator(mode="after")
     def valid_ramp(self):
@@ -613,7 +652,7 @@ class PersonalizationAssessment(Model):
 
 class WeightedContribution(Model):
     rule_id: str
-    group: Literal["moisture", "temperature", "vegetation"]
+    group: Literal["moisture", "temperature", "vegetation", "soil", "productivity"]
     weight: float = Field(ge=0, le=1)
     outcome: Literal["risk", "pass", "unknown", "not_applicable"]
     severity: Interval
@@ -622,7 +661,7 @@ class WeightedContribution(Model):
 
 
 class WeightedGroup(Model):
-    group: Literal["moisture", "temperature", "vegetation"]
+    group: Literal["moisture", "temperature", "vegetation", "soil", "productivity"]
     rule_ids: list[str]
     penalty: Interval
     multiplier: Interval
@@ -745,6 +784,12 @@ class EconomicsResult(Model):
     issues: list[str] = Field(default_factory=list)
     transformations: list[str] = Field(default_factory=list)
     yield_field_factor: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Share of joint price/yield scenarios with negative margin; a scenario
+    # statistic under stated assumptions, not a calibrated probability.
+    loss_probability: float | None = Field(default=None, ge=0, le=1, exclude_if=lambda value: value is None)
+    margin_p10_uah_ha: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    margin_p90_uah_ha: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    risk_assumptions: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def central_margin(self) -> float | None:

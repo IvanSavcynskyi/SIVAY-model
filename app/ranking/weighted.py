@@ -25,6 +25,10 @@ def rule_group(rule):
         return rule.group
     if rule.metric.startswith("NDVI."):
         return "vegetation"
+    if rule.metric.startswith("soil."):
+        return "soil"
+    if rule.metric.startswith("field."):
+        return "productivity"
     if ".tmin_" in rule.metric or ".tmax_" in rule.metric:
         return "temperature"
     return "moisture"

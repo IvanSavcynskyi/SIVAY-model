@@ -1,5 +1,5 @@
 {
-  "version": "field-policy-2.3.0",
+  "version": "field-policy-2.4.0",
   "status": "experimental",
   "source": "SIVAY research policy; not regionally calibrated. Sunflower return interval: University of Minnesota, Risk Management Guide for Organic Producers, Alternative Crops, https://organicriskmanagement.umn.edu/sites/organicriskmanagement.umn.edu/files/2021-02/alternative_crops.pdf",
   "avoid_same_crop_predecessor": true,
@@ -186,6 +186,87 @@
         "rye_winter": 0.95,
         "rapeseed_winter": 1.0
       }
+    },
+    {
+      "id": "soil.ph_acid_sensitive",
+      "crops": [
+        "sugar_beet",
+        "barley_spring",
+        "barley_winter",
+        "pea_dry",
+        "rapeseed_winter"
+      ],
+      "metric": "soil.ph",
+      "operator": "lt",
+      "threshold": 5.8,
+      "full_risk_at": 5.2,
+      "curve": "logistic",
+      "weight": 0.15,
+      "group": "soil",
+      "static": true,
+      "priority": 2,
+      "horizon_days": 0,
+      "source": "Experimental: SoilGrids 2.0 pH(H2O) 0–30 cm at the field centroid (250 m prediction, not a lab test). Acid-tolerance groups follow FAO ECOCROP optimal pH ranges (https://gaez.fao.org/pages/ecocrop): sugar beet, barley, pea, rapeseed are acid-sensitive; wheat, maize, sunflower, soybean moderate; oat and rye tolerant. Thresholds and weight are uncalibrated.",
+      "explanation_uk": "Ґрунт поля кислий для цієї культури за прогнозом SoilGrids; без вапнування врожайність може знижуватися. Перевірте лабораторним аналізом."
+    },
+    {
+      "id": "soil.ph_moderate",
+      "crops": [
+        "wheat_winter",
+        "wheat_spring",
+        "maize_grain",
+        "sunflower",
+        "soybean"
+      ],
+      "metric": "soil.ph",
+      "operator": "lt",
+      "threshold": 5.4,
+      "full_risk_at": 4.8,
+      "curve": "logistic",
+      "weight": 0.15,
+      "group": "soil",
+      "static": true,
+      "priority": 2,
+      "horizon_days": 0,
+      "source": "Experimental: SoilGrids 2.0 pH(H2O) 0–30 cm at the field centroid (250 m prediction, not a lab test). Acid-tolerance groups follow FAO ECOCROP optimal pH ranges (https://gaez.fao.org/pages/ecocrop): sugar beet, barley, pea, rapeseed are acid-sensitive; wheat, maize, sunflower, soybean moderate; oat and rye tolerant. Thresholds and weight are uncalibrated.",
+      "explanation_uk": "Ґрунт поля кислий для цієї культури за прогнозом SoilGrids; без вапнування врожайність може знижуватися. Перевірте лабораторним аналізом."
+    },
+    {
+      "id": "soil.ph_tolerant",
+      "crops": [
+        "oat",
+        "rye_winter"
+      ],
+      "metric": "soil.ph",
+      "operator": "lt",
+      "threshold": 5.0,
+      "full_risk_at": 4.5,
+      "curve": "logistic",
+      "weight": 0.15,
+      "group": "soil",
+      "static": true,
+      "priority": 2,
+      "horizon_days": 0,
+      "source": "Experimental: SoilGrids 2.0 pH(H2O) 0–30 cm at the field centroid (250 m prediction, not a lab test). Acid-tolerance groups follow FAO ECOCROP optimal pH ranges (https://gaez.fao.org/pages/ecocrop): sugar beet, barley, pea, rapeseed are acid-sensitive; wheat, maize, sunflower, soybean moderate; oat and rye tolerant. Thresholds and weight are uncalibrated.",
+      "explanation_uk": "Ґрунт поля кислий для цієї культури за прогнозом SoilGrids; без вапнування врожайність може знижуватися. Перевірте лабораторним аналізом."
+    },
+    {
+      "id": "field.productivity",
+      "crops": [
+        "*"
+      ],
+      "metric": "field.productivity",
+      "operator": "lt",
+      "threshold": 0.3,
+      "full_risk_at": 0.1,
+      "curve": "logistic",
+      "weight": 0.1,
+      "group": "productivity",
+      "static": true,
+      "priority": 1,
+      "horizon_days": 0,
+      "source": "Experimental: median over up to five seasons of the field's early-summer Sentinel-2 NDVI percentile among ESA WorldCover cropland within 3 km (same scene). Logistic 50% at the 30th percentile, 95% at the 10th; 0.10 cap is uncalibrated.",
+      "explanation_uk": "За кілька сезонів поле стабільно відставало від навколишньої ріллі за NDVI на піку вегетації; це ознака нижчої продуктивності поля."
     }
   ],
   "min_valid_fraction": 0.8,

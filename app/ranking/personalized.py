@@ -1,5 +1,6 @@
 """Personalized risk ordering over real GAEZ, without invented yield multipliers."""
 from itertools import groupby
+from math import floor
 from statistics import median
 
 from app.canonical import digest
@@ -22,6 +23,11 @@ def _assessment(identifier, source, outcome, priority, text, **facts):
     return PersonalizationAssessment(rule_id=identifier, source=source, outcome=outcome,
         priority=priority if outcome in {"risk", "unknown"} else 0,
         explanation_uk=text, facts=facts)
+
+
+def display_points(score):
+    """Whole points of 100, rounded half up as clients display them."""
+    return floor(score * 100 + .5 + 1e-9)
 
 
 def _margin_order(candidate):
@@ -87,6 +93,18 @@ def _rule(rule, crop, req, snap, plan):
         parent(crop.id), rule.crop_sensitivity.get("*", 1)))
     if sensitivity != 1:
         facts["crop_sensitivity"] = sensitivity
+    if rule.static:
+        value = snap.field_signals.metrics.get(rule.metric)
+        facts.update(value=value, sources=snap.field_signals.metric_sources.get(rule.metric, []), static=True)
+        if value is None:
+            # A property that could not be retrieved is not evidence of a problem.
+            return _assessment(rule.id, rule.source, "not_applicable", 0,
+                "Немає даних про цю властивість поля; поправка не застосована.", **facts)
+        risk = value < rule.threshold if rule.operator == "lt" else value > rule.threshold
+        calm = ("Властивість поля сприятлива; поправка мала." if rule.shape == "logistic"
+                else f"Умова ризику «{rule.id}» не спрацювала.")
+        return _assessment(rule.id, rule.source, "risk" if risk else "pass", rule.priority,
+                           rule.explanation_uk if risk else calm, **facts)
     if not plan.year_matches:
         return _assessment(rule.id, rule.source, "unknown", rule.priority,
             "Дата посіву не відповідає цільовому сезону цієї культури; уточніть план посіву.", **facts)
@@ -183,12 +201,16 @@ def recommend_personalized(req, snap, rules):
         candidate.data_quality.issues += ["PERSONALIZATION_NOT_FIELD_VALIDATED", *snap.field_signals.issues]
         candidates.append(candidate)
     def agronomic_order(candidate):
-        assessments = [a for a in candidate.personalization.assessments if a.rule_id.startswith("rotation.")]
+        # Only confirmed rotation conflicts outrank the score. Missing crop
+        # history is the same unknown for every crop, so it must not demote
+        # crops that merely have more rotation rules (sunflower's return gap).
+        assessments = [a for a in candidate.personalization.assessments
+                       if a.rule_id.startswith("rotation.") and a.outcome == "risk"]
         # Smooth penalties rarely tie exactly; scores equal at the displayed
         # precision (whole points of 100) share a group ordered by margin.
         return (max((a.priority for a in assessments), default=0),
-                sum(a.outcome in {"risk", "unknown"} for a in assessments),
-                -round(candidate.ranking_score.mid * 100))
+                len(assessments),
+                -display_points(candidate.ranking_score.mid))
 
     candidates.sort(key=lambda c: (*agronomic_order(c), *_margin_order(c),
                                    -c.ranking_score.mid, -c.ranking_score.lo, c.crop_variant))

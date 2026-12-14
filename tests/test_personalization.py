@@ -365,6 +365,17 @@ def test_water_balance_is_compared_with_same_provider_normals_and_season():
     assert seasonal.metrics["weather.balance_season"] == pytest.approx(-span)
     assert seasonal.metrics["weather.balance_season_anomaly"] == pytest.approx(-.5 * span)
 
+    # Humid normal (+3 mm/day surplus): a dry year that still balances near
+    # zero loses drainage, not crop water; the deficit is capped at the balance.
+    humid = climate.model_copy(update={"precip": [5.0] * 366})
+    wet = FieldSignals()
+    build_local_weather(data.model_copy(update={"records": full, "climate": humid}), field_geometry(), DAY,
+                        policy(), wet, "station")
+    assert wet.metrics["weather.balance_season_anomaly"] == pytest.approx(-span)
+    assert wet.weather["balance_season_normal"] == pytest.approx(3 * span)
+    from app.features.climate import water_anomaly
+    assert water_anomaly(-550, -450) == -100 and water_anomaly(-24, 614) == -24 and water_anomaly(50, -100) == 150
+
     other = FieldSignals()
     foreign = climate.model_copy(update={"provider": "other-model"})
     build_local_weather(data.model_copy(update={"climate": foreign}), field_geometry(), DAY, policy(), other, "station")

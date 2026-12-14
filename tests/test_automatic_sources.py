@@ -55,6 +55,32 @@ def test_public_weather_uses_pinned_run_and_retrieval_availability():
     assert data["weather"]["resolution_m"] == 9000
 
 
+def test_public_weather_reuses_normals_of_same_completed_years():
+    normal_calls = []
+    def respond(req):
+        if req.url.params.get("start_date") == "2017-01-01":
+            normal_calls.append(req)
+            return httpx.Response(503)
+        if "archive" in req.url.host:
+            times = [(DAY-timedelta(days=i)).isoformat() for i in range(35, 1, -1)]
+        else:
+            times = [(DAY+timedelta(days=i)).isoformat() for i in range(1, 8)]
+        return httpx.Response(200, json={"daily": {
+            "time": times, "temperature_2m_min": [5]*len(times), "temperature_2m_max": [20]*len(times),
+            "precipitation_sum": [1]*len(times), "et0_fao_evapotranspiration": [2]*len(times)}})
+    normals = {"provider": "open-meteo:ecmwf_ifs", "first_year": 2017, "last_year": 2025,
+               "precip": [1.0]*366, "et0": [2.0]*366, "available_at": "2026-01-01T00:00:00Z"}
+    data = PublicWeather(httpx.MockTransport(respond), clock=lambda: NOW).collect(
+        field_geometry(), previous={"weather": {"climate": normals}})
+    assert data["weather"]["climate"]["last_year"] == 2025 and "climate_error" not in data
+    assert normal_calls == []
+    # Normals of an older hydrological year are refreshed, not reused.
+    stale = {**normals, "last_year": 2024}
+    data = PublicWeather(httpx.MockTransport(respond), clock=lambda: NOW).collect(
+        field_geometry(), previous={"weather": {"climate": stale}})
+    assert data["climate_error"] == "PUBLIC_CLIMATE_NORMALS_UNAVAILABLE" and normal_calls
+
+
 def test_failed_forecast_preserves_available_history():
     def respond(req):
         if "single-runs" in req.url.host:
@@ -185,7 +211,7 @@ def test_automatic_refresh_persists_caches_and_never_fetches_historical_requests
     monkeypatch.setattr(automatic, "datetime", FrozenClock)
     calls = []
     class Weather:
-        def collect(self, geometry):
+        def collect(self, geometry, previous=None):
             calls.append("weather")
             return {"weather": weather_input().model_dump(mode="json")}
     class Indices:
@@ -258,7 +284,7 @@ def test_http_coordinate_request_fetches_weights_caches_and_replays(tmp_path, mo
     monkeypatch.setattr(preparation, "datetime", FrozenClock)
     calls = []
     class Weather:
-        def collect(self, geometry):
+        def collect(self, geometry, previous=None):
             calls.append("weather")
             return {"weather": weather_input().model_dump(mode="json")}
     class Indices:

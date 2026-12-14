@@ -58,3 +58,16 @@ def normal_balance(climate, start: date, end: date) -> float:
         total += climate.precip[index] - climate.et0[index]
         day += timedelta(days=1)
     return total
+
+
+def water_anomaly(actual: float, normal: float) -> float:
+    """Departure of P−ET0 from normal, counted as a deficit only below zero balance.
+
+    In humid places the normal balance is a large surplus that drains away.
+    Losing part of that surplus is not water stress: a shortfall cannot exceed
+    the actual negative balance. Surpluses above normal are kept unchanged.
+    """
+    anomaly = actual - normal
+    if anomaly < 0:
+        anomaly = max(anomaly, min(0.0, actual))
+    return anomaly

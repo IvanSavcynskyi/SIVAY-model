@@ -14,6 +14,10 @@ class CropEconomicsResponse(Model):
     revenue_uah_field: float | None
     costs_uah_field: float | None
     margin_uah_field: float | None
+    loss_probability: float | None = Field(default=None, exclude_if=lambda value: value is None, description=(
+        "Частка сценаріїв ціни й урожаю з від'ємною маржею; сценарна оцінка, не калібрований прогноз."))
+    margin_p10_uah_field: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    margin_p90_uah_field: float | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CropResponse(Model):
@@ -51,6 +55,9 @@ def _economics(value, field_area_ha):
         revenue_uah_field=total(value.revenue_uah_ha.base if value.revenue_uah_ha else None),
         costs_uah_field=total(value.costs_uah_ha),
         margin_uah_field=total(value.margin_uah_ha.base if value.margin_uah_ha else None),
+        loss_probability=value.loss_probability,
+        margin_p10_uah_field=total(value.margin_p10_uah_ha),
+        margin_p90_uah_field=total(value.margin_p90_uah_ha),
     )
 
 

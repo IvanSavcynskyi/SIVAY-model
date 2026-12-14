@@ -289,3 +289,79 @@ def test_price_csv_is_validated_and_filters_after_publication(tmp_path):
         csv.DictWriter(handle, fieldnames=list(row)).writerow(row)
     with pytest.raises(ValueError, match="Duplicate price_id"):
         load_prices_csv(path, date(2026, 9, 1))
+
+
+def _quote(identifier, amount, region, day, commodity="Пшениця 3 клас", freight=None, basis="Порт"):
+    from app.domain import AgrotenderQuote, RoadFreightEstimate
+    data = dict(quote_id=identifier, crop_ids=("wheat_spring",), commodity=commodity, amount=amount,
+                price_date=day, available_at=datetime(2026, 12, 10, tzinfo=timezone.utc), region=region,
+                basis=basis, transport="Авто")
+    if freight is not None:
+        data["road_freight"] = RoadFreightEstimate(low_uah_t=freight, high_uah_t=freight, distance_km=100,
+                                                   destination=region, source="synthetic")
+    return AgrotenderQuote(**data)
+
+
+def test_archive_price_uses_standard_class_best_netback_and_harvest_seasonality():
+    from app.rules import load_rules
+    _, req, snap, rules = inputs()
+    crop = CropVariant(id="wheat_spring", name_uk="Пшениця яра", family="cereals", season_type="spring")
+    req.economics = None
+    req.as_of_date = snap.as_of_date = date(2026, 12, 10)
+    snap.region, snap.prices, snap.agrotender_scenarios = "UA-61", [], True
+    snap.agrotender_prices = [
+        _quote("port", 7400, "UA-51", date(2026, 12, 9), freight=1800),       # netback 5600
+        _quote("near", 6900, "UA-68", date(2026, 12, 8), freight=300),        # netback 6600: best buyer
+        _quote("stale", 9000, "UA-68", date(2026, 11, 20), freight=300),      # superseded by newer UA-68 day
+        _quote("class2", 8000, "UA-68", date(2026, 12, 8), "Пшениця 2 клас", freight=300),  # not standard
+    ]
+    plain = compute_economics(crop, req, snap, rules)
+    assert plain.price.price_id == "near" and plain.price.base == 6900
+    seasonal_rules = rules.model_copy(update={"price_seasonality": load_rules("rules").price_seasonality})
+    adjusted = compute_economics(crop, req, snap, seasonal_rules)
+    index = seasonal_rules.price_seasonality.crops["wheat"].index
+    assert adjusted.price.base == pytest.approx(6900 * (index[6] + index[7]) / 2 / index[11])
+    assert any("місяців збирання" in note for note in adjusted.benchmark_notes)
+
+
+def test_archive_quotes_older_than_a_year_are_rejected_and_old_ones_flagged():
+    _, req, snap, rules = inputs()
+    crop = CropVariant(id="wheat_spring", name_uk="Пшениця яра", family="cereals", season_type="spring")
+    req.economics = None
+    req.as_of_date = snap.as_of_date = date(2026, 12, 10)
+    snap.region, snap.prices, snap.agrotender_scenarios = "UA-61", [], True
+    snap.agrotender_table = True
+    snap.agrotender_prices = [_quote("year_old", 9000, "UA-68", date(2025, 12, 1), freight=300)]
+    old = compute_economics(crop, req, snap, rules)
+    assert old.price is None and "ECON_PRICE_TOO_OLD" in old.issues
+    snap.agrotender_prices = [_quote("june", 9000, "UA-68", date(2026, 6, 10), freight=300)]
+    stale = compute_economics(crop, req, snap, rules)
+    assert stale.price.price_id == "june" and "ECON_PRICE_STALE" in stale.issues
+    assert any("днів тому" in note for note in stale.benchmark_notes)
+
+
+def test_loss_probability_follows_margin_and_is_deterministic():
+    from app.domain import EconomicsResult, NormalizedPrice, ScenarioValues
+    from app.features.economics import _loss_risk
+    crop = CropVariant(id="wheat_spring", name_uk="Пшениця яра", family="cereals", season_type="spring")
+
+    def result(price):
+        value = EconomicsResult(
+            price=NormalizedPrice(base=price, low=price, high=price, basis="x", vat="unknown",
+                                  price_date=date(2026, 12, 1), age_days=9, source="agrotender_table"),
+            yield_t_ha=ScenarioValues(low=4, base=5, high=6), costs_uah_ha=30000)
+        value.revenue_uah_ha = ScenarioValues(low=price * 4, base=price * 5, high=price * 6)
+        value.margin_uah_ha = ScenarioValues(low=price * 4 - 30000, base=price * 5 - 30000, high=price * 6 - 30000)
+        _loss_risk(crop, value, None)
+        return value
+
+    cheap, fair, rich = result(5000), result(6000), result(9000)
+    assert cheap.loss_probability > fair.loss_probability > rich.loss_probability
+    assert .3 < fair.loss_probability < .7 and rich.loss_probability < .15
+    assert fair.margin_p10_uah_ha < 0 < fair.margin_p90_uah_ha
+    assert result(6000).loss_probability == fair.loss_probability
+    # An older quote carries unobserved market moves: wider price risk.
+    aged = result(6000)
+    aged.price.age_days = 240
+    _loss_risk(crop, aged, None)
+    assert aged.risk_assumptions["price_log_sd"] > fair.risk_assumptions["price_log_sd"]

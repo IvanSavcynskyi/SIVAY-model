@@ -60,7 +60,8 @@ def enrich_result(result: RecommendationResult) -> RecommendationResult:
             weighted = facts.get("weighted")
             if weighted:
                 reason(f"Зважений бал: {_interval(weighted['final_score'])}; базовий GAEZ {_interval(weighted['base_score'])}, сумарний множник {_interval(weighted['multiplier'])}.")
-                groups = {"moisture": "зволоження", "temperature": "температура", "vegetation": "стан рослинності"}
+                groups = {"moisture": "зволоження", "temperature": "температура", "vegetation": "стан рослинності",
+                          "soil": "ґрунт", "productivity": "продуктивність поля"}
                 for group in weighted["groups"]:
                     reason(f"Поправка «{groups[group['group']]}»: множник {_interval(group['multiplier'])}; правила {', '.join(group['rule_ids'])}.")
                 if not weighted["complete"]:

@@ -373,7 +373,11 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         assert fallback_response.status_code == 200, fallback_response.text
         fallback = fallback_response.json()
         reference = fallback["results"][0]["economics"]
-        assert reference["price_uah_t"] == 8800
+        # December quote converted to the typical harvest-month level (July–August).
+        from app.rules import load_rules
+        wheat = load_rules("rules").price_seasonality.crops["wheat"]
+        factor = sum(wheat.index[m - 1] for m in wheat.harvest_months) / len(wheat.harvest_months) / wheat.index[11]
+        assert reference["price_uah_t"] == pytest.approx(8800 * factor)
         assert reference["price_date"] == "2023-12-01"
         assert reference["margin_uah_field"] is None
         assert sum("AgroTender" in warning for warning in fallback["warnings"]) == 1

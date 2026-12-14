@@ -37,11 +37,26 @@ def fetch_json(method, url, *, transport=None, params=None, payload=None, timeou
                 time.sleep(.25 * 2 ** attempt)
 
 
+def reusable_climate(previous, current_start):
+    try:
+        climate = ClimateNormals.model_validate(((previous or {}).get("weather") or {}).get("climate"))
+    except ValueError:
+        return None
+    expected_last = (current_start - timedelta(days=1)).year
+    if climate.provider != "open-meteo:ecmwf_ifs" or climate.last_year != expected_last:
+        return None
+    return climate
+
+
 class PublicWeather:
     def __init__(self, transport=None, clock=lambda: datetime.now(timezone.utc)):
         self.transport, self.clock = transport, clock
 
-    def collect(self, geometry):
+    def collect(self, geometry, previous=None):
+        """previous: the last stored collection for the same geometry, whose
+        climate normals are reused while they cover the same completed years.
+        A 9-year daily archive is heavy for Open-Meteo quotas, and normals only
+        change once per hydrological year."""
         now = self.clock().astimezone(timezone.utc)
         point = geometry.geometry.centroid
         common = {"latitude": point.y, "longitude": point.x, "timezone": "UTC",
@@ -75,9 +90,10 @@ class PublicWeather:
             logger.warning("Pinned weather forecast unavailable: %s", detail)
             # Historical observations remain useful if a forecast run is absent.
             forecast_error = "PUBLIC_FORECAST_UNAVAILABLE"
-        climate, climate_error = None, None
+        climate, climate_error = reusable_climate(previous, start), None
         try:
-            climate = self._climate(common, start)
+            if climate is None:
+                climate = self._climate(common, start)
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Climate normals unavailable: %s", exc)
             climate_error = "PUBLIC_CLIMATE_NORMALS_UNAVAILABLE"

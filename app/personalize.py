@@ -135,7 +135,28 @@ def prepare_signals(request, geometry, imported, settings, errors, *, policy=Non
         except ValueError as exc:
             signals.issues.append(str(exc))
             errors.append(SourceError(source="weather", code="LOCAL_WEATHER_INVALID", message=str(exc)))
-    for kind in ("personalization", "weather", "satellite:NDVI", "satellite:NDMI", "auto:weather", "auto:indices"):
+    for kind, metric, key in (("soil", "soil.ph", ("soil", "ph")),
+                              ("productivity", "field.productivity", ("productivity",))):
+        doc = imported.get("auto:" + kind)
+        if not doc or doc["data"].get("geom_hash") != geometry.geom_hash:
+            continue
+        value = doc["data"]
+        for part in key:
+            value = value.get(part) if isinstance(value, dict) else None
+        if doc["data"].get("error"):
+            signals.issues.append(doc["data"]["error"])
+        if isinstance(value, (int, float)):
+            source = f"auto-{kind}:" + digest(doc)
+            signals.metrics[metric] = float(value)
+            signals.metric_dates[metric] = datetime.fromisoformat(doc["available_at"].replace("Z", "+00:00")).date()
+            signals.metric_sources[metric] = [source]
+            signals.source_availability[source] = datetime.fromisoformat(doc["available_at"].replace("Z", "+00:00"))
+            if kind == "soil":
+                signals.weather["soil"] = doc["data"]["soil"]
+            else:
+                signals.weather["productivity_seasons"] = doc["data"].get("seasons", [])
+    for kind in ("personalization", "weather", "satellite:NDVI", "satellite:NDMI", "auto:weather", "auto:indices",
+                 "auto:soil", "auto:productivity"):
         if imported.get(kind):
             doc = imported[kind]
             signals.source_availability["ingestion:" + digest(doc)] = datetime.fromisoformat(

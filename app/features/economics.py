@@ -146,16 +146,56 @@ def compute_economics(
     region = snapshot.economics_benchmarks.region if snapshot.economics_benchmarks else snapshot.region
     for commodity in sorted(by_commodity):
         candidates = by_commodity[commodity]
-        local = [quote for quote in candidates if quote.region == region]
-        scope = local or candidates
-        latest = max(quote.price_date for quote in scope)
+        # Buyers in every region within a month of the newest quote compete on
+        # netback (price minus delivery), so distant quotes are kept here.
+        latest = max(quote.price_date for quote in candidates)
         result.historical_prices.extend(sorted(
-            (quote for quote in scope if quote.price_date == latest),
-            key=lambda quote: (quote.region, quote.quote_id),
+            (quote for quote in candidates if (latest - quote.price_date).days <= RECENT_QUOTE_DAYS),
+            key=lambda quote: (quote.region, quote.price_date, quote.quote_id),
         ))
     if snapshot.agrotender_scenarios and result.price is None:
-        _apply_archive(crop, request, snapshot, result, region)
+        _apply_archive(crop, request, snapshot, result, region, rules)
+    _loss_risk(crop, result, rules)
     return result
+
+
+RECENT_QUOTE_DAYS = 30
+# A seasonal index moves a quote within one marketing year only; older quotes
+# are not a price for the coming harvest. Quotes older than two months are
+# kept but flagged, and their price risk grows with age (see _loss_risk).
+MAX_ARCHIVE_AGE_DAYS = 365
+STALE_ARCHIVE_DAYS = 60
+PRICE_SD_HORIZON_DAYS = 240  # log_sd_6_10m describes changes over ~8 months
+# Standard trade classes; other grades and certified lots are used only if
+# no standard quote exists.
+STANDARD_COMMODITIES = {
+    "wheat": {"пшениця 3 клас"}, "barley": {"ячмінь 3 клас", "ячмінь 3 класу", "ячмінь"},
+    "maize_grain": {"кукурудза 3 клас"}, "sunflower": {"насіння соняшнику"}, "soybean": {"соя"},
+    "pea_dry": {"горох 2 клас"}, "rapeseed": {"насіння ріпаку"}, "rye": {"жито"},
+}
+SEASONAL_FACTOR_BOUNDS = (.8, 1.2)
+
+
+def market_key(crop) -> str:
+    return {"wheat_winter": "wheat", "wheat_spring": "wheat", "barley_winter": "barley",
+            "barley_spring": "barley", "rapeseed_winter": "rapeseed", "rye_winter": "rye"}.get(crop.id, crop.id)
+
+
+def seasonal_factor(crop, quote_month: int, seasonality):
+    """Typical harvest-month price relative to the quote month, from the table's history."""
+    key = market_key(crop)
+    if seasonality is None or key not in seasonality.crops or seasonality.crops[key].index is None:
+        return None
+    entry = seasonality.crops[key]
+    harvest = sum(entry.index[m - 1] for m in entry.harvest_months) / len(entry.harvest_months)
+    raw = harvest / entry.index[quote_month - 1]
+    return min(SEASONAL_FACTOR_BOUNDS[1], max(SEASONAL_FACTOR_BOUNDS[0], raw)), entry.harvest_months
+
+
+def _netback(amount, quote):
+    if quote.road_freight and (quote.basis or "").upper() != "EXW":
+        return amount - (quote.road_freight.low_uah_t + quote.road_freight.high_uah_t) / 2
+    return amount
 
 
 def _statistic_scope(source: str | None) -> str | None:
@@ -179,7 +219,15 @@ def _adjust_to_field(crop, request, snapshot, rules, result):
         return
     factor = details["factor"]
     base = result.yield_t_ha
-    result.yield_t_ha = ScenarioValues(low=base.low * factor, base=base.base * factor, high=base.high * factor,
+    low_factor = factor
+    if scope == "UA" and rules.gaez_reference.yield_elasticity:
+        # A national series transfers less reliably to one field (no oblast
+        # data; GAEZ does not separate spring and winter types). The low
+        # scenario keeps only the part of the contrast explained across oblasts.
+        elasticity = rules.gaez_reference.yield_elasticity
+        low_factor = min(factor, max(.5, details["raw"] ** max(0, elasticity.correlation)))
+        details["low_factor"] = low_factor
+    result.yield_t_ha = ScenarioValues(low=base.low * low_factor, base=base.base * factor, high=base.high * factor,
                                        source=f"{base.source}; × {factor:.2f} GAEZ поле/{scope}")
     result.yield_field_factor = details
     result.benchmark_notes.append(
@@ -197,7 +245,7 @@ def _crop_cost(crop_id, request, snapshot):
         CropCost(value=benchmark.value_uah_ha) if benchmark else None, benchmark)
 
 
-def _apply_archive(crop, request, snapshot, result, region):
+def _apply_archive(crop, request, snapshot, result, region, rules=None):
     rates = filter_exchange_rates(snapshot.exchange_rates, request.as_of_date)
     comparable = []
     for quote in result.historical_prices:
@@ -212,18 +260,50 @@ def _apply_archive(crop, request, snapshot, result, region):
                 continue
             amount *= values.pop()
         comparable.append((amount, quote))
+    # The live table must give a current-year price; the bundled CSV archive is
+    # an explicitly historical reference and keeps its old dates.
+    fresh = [item for item in comparable if not snapshot.agrotender_table
+             or (request.as_of_date - item[1].price_date).days <= MAX_ARCHIVE_AGE_DAYS]
+    if comparable and not fresh:
+        result.issues.append("ECON_PRICE_TOO_OLD")
+    comparable = fresh
     if not comparable:
         return
-    candidates = [item for item in comparable if item[1].region == region] or comparable
-    date = max(quote.price_date for _, quote in candidates)
-    candidates = sorted((item for item in candidates if item[1].price_date == date),
-                        key=lambda item: (item[0], item[1].quote_id))
-    amount, quote = candidates[(len(candidates) - 1) // 2]
+    standard = STANDARD_COMMODITIES.get(market_key(crop), set())
+    candidates = [item for item in comparable if item[1].commodity.casefold() in standard] or comparable
+    newest = max(quote.price_date for _, quote in candidates)
+    candidates = [item for item in candidates if (newest - item[1].price_date).days <= RECENT_QUOTE_DAYS]
+    # Within one region only the newest trading day counts; older quotes
+    # from the same market are superseded, not alternative buyers.
+    newest_by_region = {}
+    for _, quote in candidates:
+        newest_by_region[quote.region] = max(newest_by_region.get(quote.region, quote.price_date), quote.price_date)
+    candidates = [item for item in candidates if item[1].price_date == newest_by_region[item[1].region]]
+    # With known delivery cost, the best buyer is the one with the highest
+    # netback; quotes without a delivery estimate cannot be compared fairly.
+    costed = [item for item in candidates if item[1].road_freight is not None
+              and (item[1].basis or "").upper() != "EXW"]
+    pool = costed or [item for item in candidates if item[1].region == region] or candidates
+    amount, quote = max(pool, key=lambda item: (_netback(*item), item[1].price_date, item[1].quote_id))
+    date = quote.price_date
+    transformations = [f"quote: {quote.commodity}, {quote.region}, {quote.basis or 'базис невідомий'}, "
+                       f"{date}; selected by netback among {len(pool)} quotes within {RECENT_QUOTE_DAYS} days"]
+    harvest_note = None
+    seasonal = seasonal_factor(crop, date.month, rules.price_seasonality if rules else None)
+    if seasonal:
+        factor, months = seasonal
+        amount = amount * factor
+        transformations.append(f"seasonality: × {factor:.3f} to harvest months {months} "
+                               f"({rules.price_seasonality.version})")
+        harvest_note = (f"Ціну переведено на типовий рівень місяців збирання ({', '.join(map(str, months))}) "
+                        f"за сезонністю AgroTender з {min(rules.price_seasonality.crops[market_key(crop)].years)} року: ×{factor:.3f}.")
     result.price = NormalizedPrice(
         base=amount, low=amount, high=amount, basis=quote.basis or "unknown", vat="unknown",
         price_date=date, age_days=(request.as_of_date - date).days, price_id=quote.quote_id,
         source="agrotender_table" if snapshot.agrotender_table else "agrotender_archive",
+        transformations=transformations,
     )
+    result.transformations.extend(transformations)
     if "ECON_PRICE_MISSING" in result.issues:
         result.issues.remove("ECON_PRICE_MISSING")
     result.issues.append("ECON_AGROTENDER_TABLE" if snapshot.agrotender_table else "ECON_AGROTENDER_ARCHIVE")
@@ -239,6 +319,13 @@ def _apply_archive(crop, request, snapshot, result, region):
         f"Довідкова ціна AgroTender за {date} ({quote.commodity}, {quote.region}). "
         f"Виручка й маржа, коли доступні, є довідковими. Припущення: {', '.join(assumptions)}."
     )
+    if harvest_note:
+        result.benchmark_notes.append(harvest_note)
+    if result.price.age_days > STALE_ARCHIVE_DAYS:
+        result.issues.append("ECON_PRICE_STALE")
+        result.benchmark_notes.append(
+            f"Котирування {result.price.age_days} днів тому: ринок міг змінитися, "
+            f"ціновий ризик розширено пропорційно віку ціни.")
     cost, benchmark = _crop_cost(crop.id, request, snapshot)
     if cost and quote.road_freight and (quote.basis or "").upper() != "EXW":
         if not cost.logistics_per_t and "logistics" not in cost.includes:
@@ -248,6 +335,55 @@ def _apply_archive(crop, request, snapshot, result, region):
             result.benchmark_notes.append(f"У витратах враховано орієнтовну автодоставку "
                                           f"до {quote.region} за {logistics:g} грн/т.")
     _apply_price_totals(result, cost, benchmark, consumed_logistics=False)
+
+
+RISK_SAMPLES = 4000
+# Field yields vary more between years than oblast means (≈20–25% CV for
+# Ukrainian grain fields); three years of quotes understate price risk.
+MIN_YIELD_LOG_SD = .2
+MIN_PRICE_LOG_SD = .15
+DEFAULT_PRICE_LOG_SD = .2
+
+
+def _loss_risk(crop, result, rules):
+    """Share of joint lognormal price × yield scenarios with negative margin.
+
+    Yield spread comes from the statistic's multi-year range (range ≈ 2.5 sd of
+    log yield, floor 0.20, since a few oblast years understate field risk); price
+    spread from the AgroTender 6–10-month log change, floor 0.15. Price and yield are
+    independent here, which overstates risk where they move in opposite directions.
+    """
+    import numpy as np
+    from zlib import crc32
+    if (result.price is None or result.yield_t_ha is None or result.margin_uah_ha is None
+            or result.revenue_uah_ha is None or not result.price.base or not result.yield_t_ha.base):
+        return
+    y = result.yield_t_ha
+    yield_sd = max(MIN_YIELD_LOG_SD, np.log(max(y.high, y.base) / max(min(y.low, y.base), 1e-6)) / 2.5)
+    entry = rules.price_seasonality.crops.get(market_key(crop)) if rules and rules.price_seasonality else None
+    price_sd = max(MIN_PRICE_LOG_SD, entry.log_sd_6_10m if entry and entry.log_sd_6_10m else DEFAULT_PRICE_LOG_SD)
+    if result.price.source in {"agrotender_table", "agrotender_archive"}:
+        # Unobserved market moves since the quote add variance linearly in time.
+        price_sd = float(np.sqrt(price_sd ** 2 * (1 + max(0, result.price.age_days) / PRICE_SD_HORIZON_DAYS)))
+    if result.price.source == "user_contract":
+        price_sd = 0.0
+    revenue = result.revenue_uah_ha.base
+    fixed = revenue - result.margin_uah_ha.base  # costs incl. per-tonne terms at base yield
+    per_tonne = 0.0
+    for line in result.transformations:
+        match = re.search(r"yield_s × \(([\d.]+) drying \+ ([\d.]+) logistics\)", line)
+        if match:
+            per_tonne = float(match.group(1)) + float(match.group(2))
+    fixed -= per_tonne * y.base
+    rng = np.random.default_rng(crc32(crop.id.encode()))
+    # Mean-preserving lognormal multipliers around the central values.
+    yields = y.base * np.exp(rng.normal(-yield_sd ** 2 / 2, yield_sd, RISK_SAMPLES))
+    prices = result.price.base * np.exp(rng.normal(-price_sd ** 2 / 2, price_sd, RISK_SAMPLES))
+    margins = yields * (prices - per_tonne) - fixed
+    result.loss_probability = round(float((margins < 0).mean()), 3)
+    result.margin_p10_uah_ha, result.margin_p90_uah_ha = (round(float(v), 1) for v in np.percentile(margins, [10, 90]))
+    result.risk_assumptions = {"yield_log_sd": round(float(yield_sd), 3), "price_log_sd": round(float(price_sd), 3),
+                               "samples": RISK_SAMPLES, "independent": True}
 
 
 def _compute_economics(

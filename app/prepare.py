@@ -112,7 +112,7 @@ class Preparer:
         sources.update({kind: self.storage.get_source(kind, request.field.field_id, cutoff)
                         for kind in ("costs", "satellite:NDVI", "satellite:NDMI",
                                      "weather", "personalization")})
-        for kind in ("auto:weather", "auto:indices"):
+        for kind in ("auto:weather", "auto:indices", "auto:soil", "auto:productivity"):
             sources[kind] = self.storage.get_source(kind, request.field.field_id, cutoff)
         sources["images"] = self.storage.get_sources("image:", request.field.field_id, cutoff)
         if self.agrotender_table is None:

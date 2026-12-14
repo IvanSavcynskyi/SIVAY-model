@@ -5,10 +5,15 @@ import logging
 
 from app.adapters.public_indices import NoUsableSentinelScenes, PublicIndices
 from app.adapters.public_weather import PublicWeather
+from app.adapters.soilgrids import PublicSoil
+from app.adapters.field_productivity import PublicProductivity
 from app.domain import SourceError, as_of_cutoff
 
 COLLECTION_VERSION = "public-field-data-1.1.0"
 INDICES_COLLECTION_VERSION = "public-sentinel-1.2.0"
+STATIC_COLLECTION_VERSION = "public-static-1.0.0"
+# Soil and multi-year productivity change slowly; refresh monthly.
+STATIC_TTL_SECONDS = 30 * 24 * 3600
 logger = logging.getLogger(__name__)
 NO_IMAGERY_CODES = {"SENTINEL_NO_VALID_PIXELS", "SENTINEL_NO_SCENES", "SENTINEL_LOW_COVERAGE"}
 
@@ -56,13 +61,16 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors, *,
     for kind, own, ttl, provider in (
         ("weather", own_weather, settings.automatic_weather_ttl_seconds, PublicWeather),
         ("indices", own_indices, settings.automatic_indices_ttl_seconds, PublicIndices),
+        ("soil", False, STATIC_TTL_SECONDS, PublicSoil),
+        ("productivity", False, STATIC_TTL_SECONDS, PublicProductivity),
     ):
         if own:
             continue
         key = "auto:"+kind
         cached = imported.get(key)
         options = {"min_valid_fraction": policy.min_valid_fraction} if kind == "indices" else {}
-        version = INDICES_COLLECTION_VERSION if kind == "indices" else COLLECTION_VERSION
+        version = {"indices": INDICES_COLLECTION_VERSION, "soil": STATIC_COLLECTION_VERSION,
+                   "productivity": STATIC_COLLECTION_VERSION}.get(kind, COLLECTION_VERSION)
         metadata = {"collection_version": version, "geom_hash": geometry.geom_hash, **options}
         same_geometry = bool(cached and cached["data"].get("geom_hash") == geometry.geom_hash)
         matches = same_geometry and all(cached["data"].get(key) == value for key, value in metadata.items())
@@ -72,9 +80,10 @@ def refresh_automatic(request, geometry, imported, settings, storage, errors, *,
         if fresh:
             continue
         work[kind] = (provider, cached if same_geometry else None, options, metadata)
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = {kind: executor.submit(provider().collect, geometry, **options)
-                   for kind, (provider, _, options, _) in work.items()}
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        pending = {kind: executor.submit(provider().collect, geometry, **options,
+                                         **({"previous": previous["data"]} if kind == "weather" and previous else {}))
+                   for kind, (provider, previous, options, _) in work.items()}
         for kind, future in pending.items():
             _, previous, _, metadata = work[kind]
             try:
