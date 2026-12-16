@@ -74,7 +74,7 @@ def test_shipped_policy_ph_groups_cover_catalog_once():
     configured = PersonalizationPolicy.model_validate(json.load(open("rules/personalization.json")))
     groups = [rule for rule in configured.rules if rule.metric == "soil.ph"]
     crops = [crop for rule in groups for crop in rule.crops]
-    assert len(crops) == len(set(crops)) == 12
+    assert len(crops) == len(set(crops)) == 19
     sensitive = next(r for r in groups if "sugar_beet" in r.crops)
     tolerant = next(r for r in groups if "oat" in r.crops)
     assert sensitive.threshold > tolerant.threshold

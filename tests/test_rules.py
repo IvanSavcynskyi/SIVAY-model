@@ -24,7 +24,7 @@ def test_unreviewed_real_bundle_cannot_activate_rules_or_numbers():
     bundle = load_rule_bundle(ROOT)
     runtime = load_rules(ROOT)
     assert isinstance(runtime, RuleSet)
-    assert 8 <= len(bundle.catalog) <= 12
+    assert len(bundle.catalog) == 19
     assert 30 <= len(bundle.oracle) <= 50
     assert all(pair.expected_effect is None for pair in bundle.oracle)
     assert not bundle.active_catalog

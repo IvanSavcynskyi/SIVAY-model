@@ -372,7 +372,8 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         fallback_response = client.post("/v1/recommendations", json=payload)
         assert fallback_response.status_code == 200, fallback_response.text
         fallback = fallback_response.json()
-        reference = fallback["results"][0]["economics"]
+        # wheat_durum shares the WHE layer with wheat, so pick the crop by id.
+        reference = next(row for row in fallback["results"] if row["crop_id"] == "wheat_spring")["economics"]
         # December quote converted to the typical harvest-month level (July–August).
         from app.rules import load_rules
         wheat = load_rules("rules").price_seasonality.crops["wheat"]
@@ -382,7 +383,8 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         assert reference["margin_uah_field"] is None
         assert sum("AgroTender" in warning for warning in fallback["warnings"]) == 1
         details = client.get(f"/v1/recommendations/{fallback['recommendation_id']}/analysis").json()
-        quote, = details["crops"][0]["economics"]["historical_prices"]
+        wheat_row = next(row for row in details["crops"] if row["crop_id"] == "wheat_spring")
+        quote, = wheat_row["economics"]["historical_prices"]
         assert quote["amount"] == 8800 and quote["currency"] is None and quote["unit"] is None
         price = client.post("/v1/prices/import", json={
             "csv": "crop,price\nwheat_spring,8500\n", "currency": "UAH", "unit": "t",
@@ -396,9 +398,8 @@ def test_nationwide_api_local_raster_source_versions_and_enriched_replay(tmp_pat
         assert first["status"] == "limited" and not first["demo"]
         stored = service.storage.get_recommendation(first["recommendation_id"])
         assert stored.provenance.algorithm_version.startswith("gaez-baseline")
-        assert len(first["results"]) == 1
-        row = first["results"][0]
-        assert row["crop_id"] == "wheat_spring"
+        assert {row["crop_id"] for row in first["results"]} == {"wheat_durum", "wheat_spring"}
+        row = next(row for row in first["results"] if row["crop_id"] == "wheat_spring")
         assert row["economics"]["price_uah_t"] == 8500
         assert not any("AgroTender" in warning for warning in first["warnings"])
         assert row["score"] == fallback["results"][0]["score"]
