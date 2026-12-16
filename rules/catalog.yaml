@@ -142,3 +142,118 @@
   establishment_moisture_sensitive: null
   commodity_spec: null
   source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# GAEZ: окремого коду твердої пшениці немає; аналог WHE (пшениця). Ярий тип прийнято умовно.
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Triticum durum.
+# Температура, °C: оптимум 17–25, межі 6–30. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=10582
+# Опади за рік, мм: оптимум 500–700, межі 400–800. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=10582
+# pH ґрунту: оптимум 6–7, межі 5.5–8.5. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=10582
+- id: wheat_durum
+  name_uk: "Пшениця тверда"
+  status: draft
+  family: cereals
+  season_type: spring
+  supported_regions: [UA]
+  gaez_code: WHE
+  gaez_match: parent_crop
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# GAEZ: проса посівного (Panicum miliaceum) немає; аналог FML (могар, Foxtail millet).
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Panicum miliaceum.
+# Температура, °C: оптимум 20–32, межі 15–45. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=8280
+# Опади за рік, мм: оптимум 500–750, межі 200–1000. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=8280
+# pH ґрунту: оптимум 6–6.5, межі 5.2–8.2. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=8280
+- id: millet
+  name_uk: "Просо"
+  status: draft
+  family: cereals
+  season_type: summer
+  supported_regions: [UA]
+  gaez_code: FML
+  gaez_match: parent_crop
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Fagopyrum esculentum.
+# Температура, °C: оптимум 17–27, межі 7–40. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=2285
+# Опади за рік, мм: оптимум 700–1000, межі 400–1300. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=2285
+# pH ґрунту: оптимум 5–6.5, межі 4.4–7.5. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=2285
+- id: buckwheat
+  name_uk: "Гречка"
+  status: draft
+  family: polygonaceae
+  season_type: summer
+  supported_regions: [UA]
+  gaez_code: BCK
+  gaez_match: exact
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Sorghum bicolor.
+# Температура, °C: оптимум 22–35, межі 8–40. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=48747
+# Опади за рік, мм: оптимум 400–600, межі 300–700. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=48747
+# pH ґрунту: оптимум 5.5–7.5, межі 5–8. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=48747
+- id: sorghum
+  name_uk: "Сорго"
+  status: draft
+  family: cereals
+  season_type: summer
+  supported_regions: [UA]
+  gaez_code: SRG
+  gaez_match: exact
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# Прийнято озимий тип; ярий потребує окремого запису після перевірки агрономом.
+# Агрокліматичні пороги: запису тритикале в FAO Ecocrop не знайдено, значення не задані.
+- id: triticale
+  name_uk: "Тритикале"
+  status: draft
+  family: cereals
+  season_type: winter
+  supported_regions: [UA]
+  gaez_code: TRI
+  gaez_match: exact
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# GAEZ: RSD не розділяє озимий і ярий ріпак.
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Brassica napus (озимі та ярі форми не розділені).
+# Температура, °C: оптимум 15–25, межі 5–41. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=549
+# Опади за рік, мм: оптимум 500–1000, межі 400–2800. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=549
+# pH ґрунту: оптимум 6.5–7.6, межі 5.5–8. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=549
+# Загибель від морозу: сходи −6 °C. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=549
+- id: rapeseed_spring
+  name_uk: "Ріпак ярий"
+  status: draft
+  family: brassicaceae
+  season_type: spring
+  supported_regions: [UA]
+  gaez_code: RSD
+  gaez_match: parent_crop
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}
+
+# GAEZ: коду гірчиці немає; аналог RSD (ріпак). Пороги — для гірчиці білої.
+# Агрокліматичні пороги (довідково: модель їх не читає). Джерело: FAO Ecocrop, Sinapis alba.
+# Температура, °C: оптимум 10–25, межі 5–30. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=9787
+# Опади за рік, мм: оптимум 700–1100, межі 500–1300. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=9787
+# pH ґрунту: оптимум 6.5–7.5, межі 5.5–8.5. Джерело: https://ecocrop.apps.fao.org/ecocrop/srv/en/dataSheet?id=9787
+- id: mustard
+  name_uk: "Гірчиця"
+  status: draft
+  family: brassicaceae
+  season_type: spring
+  supported_regions: [UA]
+  gaez_code: RSD
+  gaez_match: parent_crop
+  establishment_moisture_sensitive: null
+  commodity_spec: null
+  source: {type: pending_agronomist_review, ref: null, url: null, verified_by: null, verified_at: null}

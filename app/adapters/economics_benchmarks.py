@@ -22,11 +22,18 @@ class RoadTariffs(Model):
     anchors_km_low_high: list[tuple[int, int, int]] = Field(min_length=2)
 
 
+class YieldEstimate(ScenarioValues):
+    """A yield that is not a statistical series; ``source`` says where it comes from."""
+
+    available_on: date
+
+
 class BenchmarkDataset(Model):
     yield_available_on: dict[str, date]
     yields_centners_ha: dict[str, dict[str, dict[int, float]]]
     costs: dict[str, BenchmarkCost]
     road_freight: RoadTariffs
+    yield_estimates: dict[str, YieldEstimate] = Field(default_factory=dict)
 
 
 @lru_cache(maxsize=2)
@@ -85,6 +92,10 @@ def prepare_economic_benchmarks(
                 source = "Держстат" if crop != "pea_dry" else "Ковшова, табл. 1.1"
                 yields[crop] = ScenarioValues(low=min(values), base=median(values), high=max(values),
                                               source=f"{source}, {scope}, {min(observations)}–{max(observations)}")
+    for crop, estimate in dataset.yield_estimates.items():
+        if crop not in yields and estimate.available_on <= as_of:
+            yields[crop] = ScenarioValues(low=estimate.low, base=estimate.base, high=estimate.high,
+                                          source=estimate.source)
     costs = {crop: cost for crop, cost in dataset.costs.items() if cost.available_on <= as_of}
     if dataset.road_freight.available_on <= as_of:
         freight_by_region: dict[str, RoadFreightEstimate] = {}

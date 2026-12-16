@@ -67,7 +67,7 @@ def test_public_benchmarks_use_regional_series_and_keep_archival_freight_referen
     quotes = load_agrotender_prices(archive, as_of)
     references, enriched = prepare_economic_benchmarks(data, oblasts, as_of, Point(34.5, 49.6), "UA", quotes)
     assert references.region == "UA-53"
-    assert len(references.costs) == len(references.yields) == 12
+    assert len(references.costs) == len(references.yields) == 19
     assert references.yields["maize_grain"].source.startswith("Держстат, UA-53")
     assert references.costs["wheat_winter"].value_uah_ha == 30184.8
     same_region = next(row for row in enriched if row.region == "UA-53" and row.transport == "Авто")

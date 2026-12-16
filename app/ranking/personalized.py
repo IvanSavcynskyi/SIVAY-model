@@ -11,7 +11,8 @@ from app.ranking.sowing import sowing_plan
 from app.ranking.weighted import calculate_weighted
 
 ALGORITHM_VERSION = "personalized-2.6.0"
-ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize"}
+ALIASES = {"pea_dry": "pea", "maize_grain": "maize", "corn": "maize",
+           "wheat_durum": "wheat"}
 
 
 def parent(identifier):
