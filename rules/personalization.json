@@ -194,7 +194,9 @@
         "barley_spring",
         "barley_winter",
         "pea_dry",
-        "rapeseed_winter"
+        "rapeseed_winter",
+        "rapeseed_spring",
+        "mustard"
       ],
       "metric": "soil.ph",
       "operator": "lt",
@@ -216,7 +218,11 @@
         "wheat_spring",
         "maize_grain",
         "sunflower",
-        "soybean"
+        "soybean",
+        "wheat_durum",
+        "millet",
+        "sorghum",
+        "triticale"
       ],
       "metric": "soil.ph",
       "operator": "lt",
@@ -235,7 +241,8 @@
       "id": "soil.ph_tolerant",
       "crops": [
         "oat",
-        "rye_winter"
+        "rye_winter",
+        "buckwheat"
       ],
       "metric": "soil.ph",
       "operator": "lt",
