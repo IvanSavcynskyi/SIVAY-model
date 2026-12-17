@@ -120,7 +120,8 @@ python -m app.adapters.gaez_store verify --root data/gaez
 Registration computes metadata/checksum from disk and checks every raster block
 for known class/index ranges. Paths must be relative to the root; traversal,
 remote GDAL paths, and symlinks escaping the root are rejected. Registering an
-existing layer code is rejected. Data files and the manifest belong outside git.
+existing layer code is rejected. Git tracks the deployed manifest. Restore its
+pinned rasters locally with `python scripts/import_mvp_data.py --from-manifest`.
 
 `available_at` means first independently established public availability of this
 dataset version. Never substitute the climate period's end, or an invented

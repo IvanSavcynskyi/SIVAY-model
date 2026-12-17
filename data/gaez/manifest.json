@@ -1,0 +1,592 @@
+{
+  "layers": [
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BCK.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "BCK",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BCK.HRLM.tif",
+      "sha256": "818abdc54ff4bff49ecfcdfedff95b1bbc3d96a82107b125eddfd9cfd4bf970a",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BCK.HRLM.tif?generation=1739819621269142&alt=media",
+      "available_at": "2026-12-17T18:03:42.222500Z",
+      "retrieved_at": "2026-12-17T18:03:42.222500Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BRL.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "BRL",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BRL.HRLM.tif",
+      "sha256": "207419df309078d53240c71c603cad7e95d7f24ec0bee8408062c0142659fdf9",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.BRL.HRLM.tif?generation=1739819671442305&alt=media",
+      "available_at": "2026-10-20T23:36:37.908906Z",
+      "retrieved_at": "2026-10-20T23:36:37.908906Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.FML.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "FML",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.FML.HRLM.tif",
+      "sha256": "d722015f531ba8de9e6434fdd1eec5743c92578ca2ea49e85b849f24b86d1a04",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.FML.HRLM.tif?generation=1739819982709822&alt=media",
+      "available_at": "2026-12-17T18:03:42.830102Z",
+      "retrieved_at": "2026-12-17T18:03:42.830102Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.MZE.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "MZE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.MZE.HRLM.tif",
+      "sha256": "c899f4d383c20f7b2e44baccd6b6d04cf57c3de08b895d363a1aea9887bf45a4",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.MZE.HRLM.tif?generation=1739820141659050&alt=media",
+      "available_at": "2026-10-20T23:36:38.721113Z",
+      "retrieved_at": "2026-10-20T23:36:38.721113Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.OAT.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "OAT",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.OAT.HRLM.tif",
+      "sha256": "1aa771bc047ad3b2438a142b5c7ebc94239593302465f5ae352de6461ba14d84",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.OAT.HRLM.tif?generation=1739820232915597&alt=media",
+      "available_at": "2026-10-20T23:36:39.417525Z",
+      "retrieved_at": "2026-10-20T23:36:39.417525Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.PEA.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "PEA",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.PEA.HRLM.tif",
+      "sha256": "938b43d5bad4b047627ca4825893ec894c4cf5dda8fde675f734cb5e67f1ba5b",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.PEA.HRLM.tif?generation=1739820308792745&alt=media",
+      "available_at": "2026-10-20T23:36:40.093636Z",
+      "retrieved_at": "2026-10-20T23:36:40.093636Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RSD.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "RSD",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RSD.HRLM.tif",
+      "sha256": "e49f2abc5ced951ff23a770c7232296c878edda19d398725a63f82763613cab9",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RSD.HRLM.tif?generation=1739820489778075&alt=media",
+      "available_at": "2026-10-20T23:36:40.796880Z",
+      "retrieved_at": "2026-10-20T23:36:40.796880Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RYE.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "RYE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RYE.HRLM.tif",
+      "sha256": "75cf632ebb1570b9c0b09604bea7b12ba7b7b6eace66447d9d3b7987bfd317f9",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.RYE.HRLM.tif?generation=1739820558978739&alt=media",
+      "available_at": "2026-10-20T23:36:41.285159Z",
+      "retrieved_at": "2026-10-20T23:36:41.285159Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SFL.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "SFL",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SFL.HRLM.tif",
+      "sha256": "c6cda609466172a733c5e8a7435a60a115bc2aec272bccd4e25b8d49db4893e0",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SFL.HRLM.tif?generation=1739820644438722&alt=media",
+      "available_at": "2026-10-20T23:36:41.831235Z",
+      "retrieved_at": "2026-10-20T23:36:41.831235Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SOY.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "SOY",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SOY.HRLM.tif",
+      "sha256": "84ee18549a2d1162947611dd193d548bacbf39ac74e89e962cbb9d753472e578",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SOY.HRLM.tif?generation=1739820577144572&alt=media",
+      "available_at": "2026-10-20T23:36:42.426088Z",
+      "retrieved_at": "2026-10-20T23:36:42.426088Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SRG.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "SRG",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SRG.HRLM.tif",
+      "sha256": "7b3046cf3c4f8f1b16cd16832960aa9007c2df904b13597e019fa174b6eff6a2",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SRG.HRLM.tif?generation=1739820656400553&alt=media",
+      "available_at": "2026-12-17T18:03:43.595344Z",
+      "retrieved_at": "2026-12-17T18:03:43.595344Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SUB.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "SUB",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SUB.HRLM.tif",
+      "sha256": "9d3a7bef5f574a73e2be71f7d47b615c305cec110399237bd6420c5ce8b416ba",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.SUB.HRLM.tif?generation=1739820660767684&alt=media",
+      "available_at": "2026-10-20T23:36:42.959050Z",
+      "retrieved_at": "2026-10-20T23:36:42.959050Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.TRI.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "TRI",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.TRI.HRLM.tif",
+      "sha256": "fef73491abfad74e4dbbf68f2a9484c08dc96c97b825cd4971e6c990fa3c75de",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.TRI.HRLM.tif?generation=1751962322795562&alt=media",
+      "available_at": "2026-12-17T18:03:44.298787Z",
+      "retrieved_at": "2026-12-17T18:03:44.298787Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.WHE.HRLM",
+      "variable": "RES05-SUX",
+      "unit": "index_0_10000",
+      "crop_code": "WHE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.WHE.HRLM.tif",
+      "sha256": "10256daf6b18323597cfdf61f2b5567e116ba65ec0e6ddb0ee0d40a73366fb08",
+      "dtype": "int16",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-SUX%2FGAEZ-V5.RES05-SUX.HP0120.AGERA5.HIST.WHE.HRLM.tif?generation=1739820821852018&alt=media",
+      "available_at": "2026-10-20T23:36:43.565624Z",
+      "retrieved_at": "2026-10-20T23:36:43.565624Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BCK.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "BCK",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BCK.HRLM.tif",
+      "sha256": "e01f7c44fc95d7552eb5b885cd882ebe842187b85821fcfec8127eb0f0e02414",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BCK.HRLM.tif?generation=1739822233955573&alt=media",
+      "available_at": "2026-12-17T18:03:42.354437Z",
+      "retrieved_at": "2026-12-17T18:03:42.354437Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BRL.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "BRL",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BRL.HRLM.tif",
+      "sha256": "4652f9c1a5e9581500eb9647372dec20229914bad3afa3a20ae3000427e99515",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.BRL.HRLM.tif?generation=1739822310390970&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.FML.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "FML",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.FML.HRLM.tif",
+      "sha256": "9b3053515e67555031403b4b849352e6777a94015e0a8001f4a555ffd20851c0",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.FML.HRLM.tif?generation=1739822672823479&alt=media",
+      "available_at": "2026-12-17T18:03:43.231483Z",
+      "retrieved_at": "2026-12-17T18:03:43.231483Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.MZE.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "MZE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.MZE.HRLM.tif",
+      "sha256": "791a23a36929174ac386b8a5794b57b117d18ce330fcb24fc11a56cd5aedc4fd",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.MZE.HRLM.tif?generation=1739822813856066&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.OAT.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "OAT",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.OAT.HRLM.tif",
+      "sha256": "52e72d340245be7fc583fca4f9ba6dc2dc4ac3495757575d73de7b1f513d77df",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.OAT.HRLM.tif?generation=1739822893534133&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.PEA.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "PEA",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.PEA.HRLM.tif",
+      "sha256": "175fe48320cef987982b570e9abe272b24696698eeed61c13caab165c64b2aaa",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.PEA.HRLM.tif?generation=1739823008858964&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RSD.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "RSD",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RSD.HRLM.tif",
+      "sha256": "bc72a16e03da81940962f66e710a5f739601efb2d2fc35e72899d60a7559c239",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RSD.HRLM.tif?generation=1739823152013896&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RYE.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "RYE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RYE.HRLM.tif",
+      "sha256": "b11e06628e0fc0568ee3e474de1e6f2c956f8e0c79b44e9a3ff7fda1d73944c0",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.RYE.HRLM.tif?generation=1739823193039189&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SFL.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "SFL",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SFL.HRLM.tif",
+      "sha256": "83872cf63ae538c02ef57d69e280949aebbba638e076631a23ee5b910c9ed05c",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SFL.HRLM.tif?generation=1739823241654563&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SOY.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "SOY",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SOY.HRLM.tif",
+      "sha256": "74ee223bbdffe491d7ba75247831664b6482c6c75e15e17c47229ef017cd5471",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SOY.HRLM.tif?generation=1741171663388873&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SRG.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "SRG",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SRG.HRLM.tif",
+      "sha256": "e1685dd67063166afe89c06f5364cf3c4404a2828c33d46284cc6a71605cd8eb",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SRG.HRLM.tif?generation=1739823322021303&alt=media",
+      "available_at": "2026-12-17T18:03:44.359562Z",
+      "retrieved_at": "2026-12-17T18:03:44.359562Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SUB.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "SUB",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SUB.HRLM.tif",
+      "sha256": "861c80a54f69794e9e3289d37d3b8f83bbfbd566e3d6c3672fdca220020fe8a7",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.SUB.HRLM.tif?generation=1739823322667766&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.TRI.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "TRI",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.TRI.HRLM.tif",
+      "sha256": "4d59f78ec39980f3378b6fa68e80ecb9d54c289fb1bd12d3574c061b32c89567",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.TRI.HRLM.tif?generation=1751962752522040&alt=media",
+      "available_at": "2026-12-17T18:03:45.186457Z",
+      "retrieved_at": "2026-12-17T18:03:45.186457Z"
+    },
+    {
+      "layer_code": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.WHE.HRLM",
+      "variable": "RES05-YCX",
+      "unit": "kg_dw_ha",
+      "crop_code": "WHE",
+      "wsim": "HRLM",
+      "period": "HP0120",
+      "clim": "AGERA5",
+      "ssp": "HIST",
+      "path": "GAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.WHE.HRLM.tif",
+      "sha256": "678d2523344bf0f3fffc564e6d556ce65c0e03c2a50f5371fa62ccda6e2a6084",
+      "dtype": "float32",
+      "nodata": -9.0,
+      "excluded_values": [
+        -1.0
+      ],
+      "native_res_deg": 0.08333333333333333,
+      "source_url": "https://storage.googleapis.com/download/storage/v1/b/fao-gismgr-gaez-v5-data/o/DATA%2FGAEZ-V5%2FMAPSET%2FRES05-YCX%2FGAEZ-V5.RES05-YCX.HP0120.AGERA5.HIST.WHE.HRLM.tif?generation=1739823448424904&alt=media",
+      "available_at": "2026-12-14T01:04:00Z",
+      "retrieved_at": "2026-12-14T01:04:00Z"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Download a small, verified GAEZ baseline and Ukraine ADM0 boundary.
 
-Run from the repository root: .venv/bin/python scripts/import_mvp_data.py
-Only official bucket-listed GAEZ objects are selected. Default cap: 200 MiB;
+To restore the deployed dataset, run from the repository root:
+    .venv/bin/python scripts/import_mvp_data.py --from-manifest
+Default cap: 200 MiB;
 an explicit larger cap is accepted up to the authorized 10 GiB ceiling.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import httpx
 import rasterio
@@ -22,7 +24,9 @@ import yaml
 from shapely.geometry import Point, shape
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.adapters.gaez_store import ManifestLayer, file_sha256, inspect_layer  # noqa: E402
+from app.adapters.gaez_store import (  # noqa: E402
+    GaezStore, ManifestLayer, file_sha256, inspect_layer, safe_local_path,
+)
 
 BUCKET = "fao-gismgr-gaez-v5-data"
 LIST_URL = f"https://storage.googleapis.com/storage/v1/b/{BUCKET}/o"
@@ -167,6 +171,28 @@ def import_gaez(importer: Importer, crops: set[str]) -> dict:
     return {"gaez_layers": len(records), "gaez_raster_bytes": planned}
 
 
+def restore_gaez(importer: Importer) -> dict:
+    store = GaezStore(importer.root)
+    if not store.layers:
+        raise ValueError(f"No layers in GAEZ manifest: {store.manifest_path}")
+
+    total_bytes = 0
+    with TemporaryDirectory(dir=store.root) as staging:
+        partial = Path(staging) / "layer.tif"
+        for layer in store.layers.values():
+            target = safe_local_path(store.root, layer.path)
+            if target.is_file() and file_sha256(target) == layer.sha256:
+                inspect_layer(target, layer)
+            else:
+                partial.write_bytes(importer.get(layer.source_url).content)
+                inspect_layer(partial, layer)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                partial.replace(target)
+                print(f"downloaded {layer.path}: {target.stat().st_size:,} bytes", flush=True)
+            total_bytes += target.stat().st_size
+    return {"gaez_layers": len(store.layers), "gaez_raster_bytes": total_bytes}
+
+
 def import_boundary(importer: Importer, destination: Path) -> dict:
     metadata = importer.get(BOUNDARY_API).json()
     if metadata["boundaryISO"] != "UKR" or metadata["boundaryType"] != "ADM0":
@@ -202,6 +228,8 @@ def import_boundary(importer: Importer, destination: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("data/gaez"))
+    parser.add_argument("--from-manifest", action="store_true",
+                        help="Restore the pinned layers in manifest.json without replacing it")
     parser.add_argument("--catalog", type=Path, default=Path("rules/catalog.yaml"))
     parser.add_argument("--boundary", type=Path, default=Path("data/regions.geojson"))
     parser.add_argument("--budget-mb", type=int, default=200)
@@ -209,15 +237,19 @@ def main() -> None:
     budget = args.budget_mb * 1024**2
     if not 0 < budget <= MAX_CAP:
         parser.error("--budget-mb must be within the authorized 1..10240 MiB range")
-    catalog = yaml.safe_load(args.catalog.read_text())
-    if isinstance(catalog, dict):
-        catalog = catalog.get("crops", catalog.get("catalog", []))
-    crops = {entry["gaez_code"] for entry in catalog if entry.get("gaez_code")}
-    if not crops:
-        raise ValueError("Catalog contains no GAEZ crop codes")
     importer = Importer(args.root, budget)
     try:
-        report = {**import_gaez(importer, crops), **import_boundary(importer, args.boundary)}
+        if args.from_manifest:
+            report = restore_gaez(importer)
+        else:
+            catalog = yaml.safe_load(args.catalog.read_text())
+            if isinstance(catalog, dict):
+                catalog = catalog.get("crops", catalog.get("catalog", []))
+            crops = {entry["gaez_code"] for entry in catalog if entry.get("gaez_code")}
+            if not crops:
+                raise ValueError("Catalog contains no GAEZ crop codes")
+            report = import_gaez(importer, crops)
+        report.update(import_boundary(importer, args.boundary))
         report["downloaded_bytes"] = importer.downloaded
         print(json.dumps(report, indent=2))
     finally:

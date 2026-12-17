@@ -10,12 +10,12 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
-data/gaez/
+data/gaez/*
+!data/gaez/manifest.json
 data/cache/
 data/regions.geojson
 data/regions.source.json
 data/regions.geojson
 data/regions.source.json
-!data/gaez/.gitkeep
 backups/
 *.dump

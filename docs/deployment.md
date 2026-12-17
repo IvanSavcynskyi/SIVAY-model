@@ -14,7 +14,8 @@
 
 Окремо потрібні `data/gaez` з manifest і GeoTIFF та `data/regions.geojson`.
 Їх можна перенести з перевіреного локального набору або завантажити імпортером
-`python scripts/import_mvp_data.py`. Дані монтуються в контейнери тільки для
+`python scripts/import_mvp_data.py --from-manifest`. Для відновлення з Git
+використайте відстежуваний `data/gaez/manifest.json`. Дані монтуються в контейнери тільки для
 читання. Приватні `.env`, SQLite-БД, SSH-ключі й `.git` не переносіть у Docker-образ.
 
 На Ubuntu виконайте `bash scripts/provision_ec2.sh`: він встановлює Docker,
